@@ -35,7 +35,9 @@ class NativeTests(TestCase):
     def test_ambiguous_windows_sessions(self):
         manager = Mock()
         manager.get_sessions.return_value = [self.session, self.session]
-        self.assertEqual(asyncio.run(collect(manager)), [])
+        (disabled,) = asyncio.run(collect(manager))
+        self.assertFalse(disabled[1].can_watch)
+        self.assertTrue(disabled[1].reason)
         manager.get_sessions.return_value = [self.session]
         self.assertEqual(len(asyncio.run(collect(manager))), 1)
 
@@ -48,7 +50,6 @@ class NativeTests(TestCase):
         player = NativePlayer("windows", "Player", "Player")
         start = sample("Playing", ("A",), "A", 5, 10, 1, False)
         for final in (
-            [],
             [(player, sample("Stopped", ("A",), "A", 5, 10, 1, False))],
             [(player, sample("Paused", ("B",), "B", 10, 10, 1, False))],
         ):
@@ -60,7 +61,7 @@ class NativeTests(TestCase):
                 with self.assertRaises(RuntimeError):
                     watch.poll()
 
-    def test_pause_then_finish(self):
+    def test_pause_then_seek_to_end_is_not_completion(self):
         player = NativePlayer("windows", "Player", "Player")
         frames = [
             sample(state, ("A",), "A", pos, 10, 1, False)
@@ -72,7 +73,8 @@ class NativeTests(TestCase):
         ):
             watch = MediaWatch(player, frames[0])
             self.assertIsNone(watch.poll())
-            self.assertEqual(watch.poll(), "Player")
+            with self.assertRaises(RuntimeError):
+                watch.poll()
 
 
 class QuickTimeTests(TestCase):
@@ -145,3 +147,94 @@ class IntegrationTests(TestCase):
             (job,) = discover("all")
         self.assertEqual((job.name, job.detail, job.source), ("Video", "Player", "media"))
         self.assertEqual(job.args, (player, frame))
+
+
+class WindowsPlaybackTests(TestCase):
+    def watch(self, start=7, rate=1):
+        self.frame = sample("Playing", ("id",), "Video", start, 10, rate, False)
+        self.player = Mock(service="windows", owner="browser")
+        self.player.playback.return_value = self.frame
+        self.now = 0
+        self.job = MediaWatch(self.player, self.frame, now=lambda: self.now)
+
+    def step(self, pos, status="Playing", after=1, **kw):
+        from dataclasses import replace
+
+        self.now += after
+        self.player.playback.return_value = replace(self.frame, position=pos, status=status, **kw)
+        return self.job.poll()
+
+    def test_stop_requires_reported_endpoint_and_progress(self):
+        for rate in (0.5, 1, 2):
+            self.watch(start=10 - 3 * rate, rate=rate)
+            self.assertIsNone(self.step(10 - 2 * rate))
+            self.assertIsNone(self.step(10 - rate, duration=10.04))
+            self.assertEqual(self.step(10, "Stopped"), "browser")
+            self.assertEqual(self.job.poll(), "browser")
+        self.watch()
+        for pos in (8, 9, 10):
+            self.assertIsNone(self.step(pos))
+        self.assertEqual(self.step(10, "Stopped"), "browser")
+
+    def test_seek_loop_track_change_and_pause_abort(self):
+        for status, pos, extra in [
+            ("Stopped", 9.99, {}),
+            ("Paused", 10, {}),
+            ("Stopped", 10, {"track": ("other",)}),
+            ("Playing", 9.5, {"repeat": True}),
+            ("Stopped", 10, {"updated": 2}),
+        ]:
+            with self.subTest(status=status, extra=extra):
+                self.watch()
+                self.step(8, updated=1)
+                self.step(9, updated=2)
+                with self.assertRaises(RuntimeError):
+                    self.step(pos, status, **extra)
+        self.watch(1)
+        self.step(2)
+        self.step(3)
+        with self.assertRaises(RuntimeError):
+            self.step(10, "Stopped")
+        self.watch(9.7)
+        with self.assertRaises(RuntimeError):
+            self.step(0)
+
+    def test_missing_or_buffering_frames_never_complete(self):
+        from deskrelay.services.windows_playback import SessionUnavailable
+
+        self.watch()
+        self.step(8)
+        self.step(9)
+        self.player.playback.side_effect = SessionUnavailable("no session")
+        self.assertIsNone(self.job.poll())
+        self.player.playback.side_effect = None
+        with self.assertRaises(RuntimeError):
+            self.step(10, "Stopped")
+        self.watch()
+        self.player.playback.side_effect = SessionUnavailable("no session")
+        self.assertIsNone(self.job.poll())
+        self.now += 6
+        with self.assertRaises(RuntimeError):
+            self.job.poll()
+        self.watch()
+        self.assertIsNone(self.step(7, after=6))
+        self.assertIsNone(self.step(7, after=2))
+        with self.assertRaises(RuntimeError):
+            self.step(7, after=31)
+
+    def test_provider_timeline_rounding_and_rate_zero(self):
+        session = Mock()
+        for app in ("chrome.exe", "msedge.exe", "firefox.exe", "VLC"):
+            session.source_app_user_model_id = app
+            session.get_playback_info.return_value = SimpleNamespace(
+                playback_rate=0, auto_repeat_mode=0, playback_status=SimpleNamespace(name="STOPPED")
+            )
+            session.get_timeline_properties.return_value = SimpleNamespace(
+                start_time=timedelta(),
+                end_time=timedelta(seconds=5),
+                position=timedelta(seconds=5.02),
+            )
+            player, frame = snapshot(
+                session, SimpleNamespace(title="Video", artist="", album_title="", track_number=1)
+            )
+            self.assertEqual((player.owner, frame.position, frame.rate), (app, 5, 0))

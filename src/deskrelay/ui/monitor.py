@@ -397,7 +397,11 @@ class Monitor(QWidget):
             if kind == "media" and result is None:
                 watch = job.watch if isinstance(job, BackgroundWatch) else job
                 if watch:
-                    state = media_progress(watch.previous) or state
+                    state = (
+                        tr("Medya oturumu bekleniyor.")
+                        if watch.windows and watch.windows.lost_at is not None
+                        else media_progress(watch.previous) or state
+                    )
             suffix = f" · PID {data[0]}" if kind == "process" else ""
             item = self.items.item(index)
             display = (

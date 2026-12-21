@@ -18,6 +18,13 @@ def tr(source, **values):
 
 
 ENGLISH = {
+    "Windows medya oturumu bulunamadı. Oynatıcı medya denetimlerini paylaşmalıdır.": "No Windows media session found. The player must share system media controls.",
+    "Medya oturumu kayboldu. Bitiş doğrulanamadı.": "Media session lost. Completion could not be verified.",
+    "Medyanın doğal bitişi doğrulanamadı. Eylem iptal edildi.": "Could not verify a natural end to playback. Action canceled.",
+    "Oynatma konumu güncellenmiyor. Bitiş doğrulanamadı.": "Playback position is stale. Completion could not be verified.",
+    "Aynı uygulamada birden çok medya oturumu var. Tek bir oturum bırakın.": "Multiple media sessions share this app. Leave only one session open.",
+    "Windows medya bilgisi alınamadı.": "Windows media information is unavailable.",
+    "Medya oturumu bekleniyor.": "Waiting for the media session.",
     "İşlem başarısız oldu (çıkış kodu {status}).": "Process failed (exit code {status}).",
     "İşlem kimliği değişti. Eylem iptal edildi.": "Process identity changed. Action canceled.",
     "Açılış doğrulanamadı · ": "Could not verify launch · ",

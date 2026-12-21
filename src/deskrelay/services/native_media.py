@@ -7,6 +7,7 @@ from time import monotonic
 
 from ..i18n import tr
 from .media import MediaWatch, Playback
+from .windows_playback import SessionUnavailable
 
 _workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="media")
 
@@ -21,6 +22,11 @@ class NativePlayer:
         matches = [
             sample for player, sample in read_sessions(self.service) if player.owner == self.owner
         ]
+        if self.service == "windows":
+            if not matches:
+                raise SessionUnavailable(tr("Medya oturumu kayboldu. Bitiş doğrulanamadı."))
+            if matches[0].reason:
+                raise RuntimeError(tr(matches[0].reason))
         if len(matches) != 1:
             raise RuntimeError(tr("Oynatıcı kapandı veya oturum değişti."))
         return matches[0]
@@ -38,7 +44,11 @@ def read_sessions(service):
 
 def entries(service):
     sessions = read_sessions(service)
-    return [(player, sample) for player, sample in sessions if sample.can_watch]
+    return [
+        (player, sample)
+        for player, sample in sessions
+        if sample.can_watch or (service == "windows" and sample.status != "Stopped")
+    ]
 
 
 def sample(status, identity, title, position, duration, rate, repeat):

@@ -3,6 +3,11 @@
 import asyncio
 import sys
 from collections import Counter
+from dataclasses import replace
+from datetime import datetime
+from ..diagnostics import log, failure
+from ..services.media import Playback
+from ..services.windows_playback import SessionUnavailable
 
 from ..i18n import tr
 from ..services.native_media import NativePlayer, sample
@@ -20,31 +25,67 @@ def snapshot(session, metadata):
     title = metadata.title
     duration = (timeline.end_time - timeline.start_time).total_seconds()
     position = (timeline.position - timeline.start_time).total_seconds()
+    if duration > 0 and duration < position <= duration + 0.1:
+        position = duration
+    if -0.1 <= position < 0:
+        position = 0
+    rate = info.playback_rate
     playback = sample(
         status,
         (app, title, metadata.artist, metadata.album_title, metadata.track_number),
         title,
         position,
         duration,
-        info.playback_rate or 1.0,
+        1.0 if rate is None else rate,
         bool(info.auto_repeat_mode),
+    )
+    updated = getattr(timeline, "last_updated_time", None)
+    if isinstance(updated, datetime):
+        playback = replace(playback, updated=updated.timestamp())
+    log.info(
+        "media state=%s position=%.3f duration=%.3f rate=%.2f repeat=%s",
+        status,
+        position,
+        duration,
+        playback.rate,
+        playback.repeat,
     )
     return NativePlayer("windows", app, app), playback
 
 
+def unavailable(app, reason):
+    return NativePlayer("windows", app, app), Playback(
+        "Unavailable", (), app, None, None, 0, False, reason=reason
+    )
+
+
 async def collect(manager):
-    sessions = list(manager.get_sessions())
-    counts = Counter(s.source_app_user_model_id for s in sessions)
+    grouped = Counter()
+    sessions = []
+    for session in manager.get_sessions():
+        try:
+            app = session.source_app_user_model_id
+            if app:
+                grouped[app] += 1
+                sessions.append((app, session))
+        except (OSError, RuntimeError) as error:
+            failure("media identity", error)
     result = []
-    for session in sessions:
-        app = session.source_app_user_model_id
-        # An application can publish multiple indistinguishable browser tabs.
-        if not app or counts[app] != 1:
+    for app, session in sessions:
+        if grouped[app] != 1:
+            if grouped[app] > 1:
+                result.append(
+                    unavailable(
+                        app, "Aynı uygulamada birden çok medya oturumu var. Tek bir oturum bırakın."
+                    )
+                )
+                grouped[app] = 0
             continue
         try:
             item = snapshot(session, await session.try_get_media_properties_async())
-        except (OSError, RuntimeError, ValueError):
-            continue
+        except (OSError, RuntimeError, ValueError, TypeError, OverflowError) as error:
+            failure("media snapshot", error)
+            item = unavailable(app, "Windows medya bilgisi alınamadı.")
         if item:
             result.append(item)
     return result
@@ -65,6 +106,9 @@ def sessions():
     init_apartment(ApartmentType.MULTI_THREADED)
     try:
         return asyncio.run(asyncio.wait_for(read(), timeout=4))
+    except (OSError, TimeoutError, RuntimeError) as error:
+        failure("media sessions", error)
+        raise SessionUnavailable(tr("Windows medya bilgisi alınamadı.")) from error
     finally:
         uninit_apartment()
 
@@ -77,5 +121,10 @@ def check_runtime():
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
     from winrt.windows.storage.streams import IRandomAccessStreamReference
 
-    return (AsyncStatus, IVectorView, MediaPlaybackAutoRepeatMode,
-            GlobalSystemMediaTransportControlsSessionManager, IRandomAccessStreamReference)
+    return (
+        AsyncStatus,
+        IVectorView,
+        MediaPlaybackAutoRepeatMode,
+        GlobalSystemMediaTransportControlsSessionManager,
+        IRandomAccessStreamReference,
+    )

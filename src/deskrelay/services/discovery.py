@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..diagnostics import failure
 from ..core.jobs import read_codex_entries, read_process_entries
 from .downloads import partial_downloads
 from ..platforms.linux_media import browser_hints
@@ -50,6 +51,7 @@ def discover(source, *, quicktime=False):
                     if item.args is not None or kind == "media"
                 )
             except Exception as error:
+                failure("source discovery", error)
                 rows.append(
                     Entry((), SOURCE_NAMES[kind], "", "Erişilemiyor", None, str(error), kind)
                 )
@@ -113,11 +115,16 @@ def discover(source, *, quicktime=False):
                     key,
                     sample.title or player.service,
                     player.label if hasattr(player, "label") else player.service.split(".")[3],
-                    "Oynatılıyor" if sample.status == "Playing" else "Duraklatıldı",
+                    "Erişilemiyor"
+                    if sample.reason
+                    else "Oynatılıyor"
+                    if sample.status == "Playing"
+                    else "Duraklatıldı",
                     (player, sample) if sample.can_watch else None,
                     ""
                     if sample.can_watch
-                    else (
+                    else sample.reason
+                    or (
                         "Tekrar modu açık."
                         if sample.repeat
                         else "Oynatıcı parça kimliği, süre veya konum bilgisini eksiksiz bildirmiyor."

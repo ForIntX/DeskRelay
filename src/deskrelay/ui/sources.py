@@ -280,6 +280,10 @@ class Sources(QWidget):
             text = (tr("{count} izlenebilir iş", count=count) + " · " if count else "") + tr(
                 "{count} medya satırında bitiş izlenemiyor.", count=media_info
             )
+        elif self.kind == "media" and not self.rows and sys.platform == "win32":
+            text = tr(
+                "Windows medya oturumu bulunamadı. Oynatıcı medya denetimlerini paylaşmalıdır."
+            )
         elif self.kind == "media" and not self.rows and sys.platform == "linux":
             text = tr("Medya bulunamadı. Oynatmayı başlat veya YouTube sekmesini öne getir.")
         self.summary.setText(text)

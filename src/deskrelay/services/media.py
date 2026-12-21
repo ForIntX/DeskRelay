@@ -3,6 +3,7 @@ from contextlib import closing
 from dataclasses import dataclass
 
 from ..i18n import tr
+from .windows_playback import SessionUnavailable, WindowsPlayback, same_track
 
 MPRIS = "org.mpris.MediaPlayer2"
 PLAYER = MPRIS + ".Player"
@@ -20,6 +21,8 @@ class Playback:
     duration: float | None
     rate: float
     repeat: bool
+    updated: float | None = None
+    reason: str = ""
 
     @classmethod
     def from_properties(cls, properties):
@@ -104,7 +107,15 @@ class MediaWatch:
         self.player = player
         self.now = now
         self.previous = player.playback()
-        if self.previous.track != selected.track or self.previous.duration != selected.duration:
+        self.windows = (
+            WindowsPlayback(self.previous, self.now()) if player.service == "windows" else None
+        )
+        if not (
+            same_track(selected, self.previous)
+            if self.windows
+            else self.previous.track == selected.track
+            and self.previous.duration == selected.duration
+        ):
             raise RuntimeError(tr("Seçilen medya değişti. Listeden tekrar seç."))
         if not self.previous.can_watch:
             raise RuntimeError(
@@ -118,8 +129,18 @@ class MediaWatch:
         if self.finished:
             return self.player.owner
 
-        sample = self.player.playback()
+        try:
+            sample = self.player.playback()
+        except SessionUnavailable as error:
+            if not self.windows:
+                raise
+            self.windows.unavailable(self.now(), error)
+            return None
         now = self.now()
+        if self.windows:
+            self.finished = self.windows.observe(self.previous, sample, now)
+            self.previous = sample
+            return self.player.owner if self.finished else None
         previous = self.previous
         same_track = sample.track == previous.track and sample.duration == previous.duration
         if same_track and sample.repeat:
