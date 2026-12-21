@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QProgressBar,
     QSplitter,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +31,15 @@ from ..services.progress import duration, media_progress
 from .action_review import ACTIONS, ActionPicker, Review, description
 from .sources import Sources
 from .widgets import DelaySpinBox, bind, button, card, label, row
+
+
+class JobRowDelegate(QStyledItemDelegate):
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        # QListView stretches each row to the viewport. Avoid caching a wider
+        # minimum from the text or the layout before the scrollbar appears.
+        size.setWidth(1)
+        return size
 
 
 class Monitor(QWidget):
@@ -118,7 +128,7 @@ class Monitor(QWidget):
         self.items.setAlternatingRowColors(True)
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.items.setVerticalScrollMode(QListWidget.ScrollPerPixel)
-        self.items.setResizeMode(QListWidget.Adjust)
+        self.items.setItemDelegate(JobRowDelegate(self.items))
         self.items.setUniformItemSizes(True)
         bind(self.items, "İzlenen işler", "accessibleName")
         self.items.currentRowChanged.connect(lambda i: self.remove_button.setEnabled(i >= 0))

@@ -453,7 +453,9 @@ class Widgets(unittest.TestCase):
         self.window.goto(1)
         monitor = self.window.monitor
         sources = monitor.sources
-        sources.display([Entry((i, 1), "demo", str(i), "Çalışıyor", (i, 1)) for i in range(12)])
+        sources.display(
+            [Entry((i, 1), "long-job-" * 8, str(i), "Çalışıyor", (i, 1)) for i in range(12)]
+        )
         sources.table.selectAll()
         monitor.add_button.click()
         self.app.processEvents()
@@ -463,6 +465,7 @@ class Widgets(unittest.TestCase):
         visible = items.viewport().rect()
         current = items.visualItemRect(items.currentItem())
         self.assertTrue(visible.contains(current), f"{current} outside {visible}")
+        self.assertEqual(current.width(), visible.width())
         self.assertGreaterEqual(items.viewport().height(), 3 * items.sizeHintForRow(0))
         self.assertTrue(sources.isVisible())
         self.assertTrue(sources.clock.isActive())
