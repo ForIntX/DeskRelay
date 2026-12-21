@@ -490,6 +490,47 @@ class Widgets(unittest.TestCase):
             monitor.tick()
             self.desktop.power.assert_called_once_with("lock")
 
+    def test_background_action_once_failure_and_cancel(self):
+        from unittest.mock import patch
+        from deskrelay.services.discovery import Entry
+
+        w = self.window
+        m = w.monitor
+        m.preview.setChecked(False)
+        m.action.group.buttons()[3].click()
+        m.delay.setValue(0)
+        with (
+            patch.object(w, "alert"),
+            patch.object(m, "review", return_value=True),
+            patch("deskrelay.ui.monitor.ExistingProcess") as process,
+        ):
+            for outcome in ("cancel", "failed", "complete"):
+                m.sources.display(
+                    [Entry((i, 1), "worker", str(i), "Çalışıyor", (i, 1)) for i in (1, 2)]
+                )
+                m.sources.table.selectAll()
+                jobs = [Mock(), Mock()]
+                process.side_effect = jobs
+                jobs[0].poll.return_value = 1
+                jobs[1].poll.return_value = None
+                m.arm()
+                w.hide()
+                self.assertTrue(m.pulse.isActive())
+                if outcome == "cancel":
+                    m.cancel()
+                if outcome == "failed":
+                    jobs[1].poll.side_effect = PermissionError("denied")
+                else:
+                    jobs[1].poll.return_value = 2
+                m.tick()
+                m.tick()
+                self.assertIsNone(m.timer)
+                self.assertFalse(m.pulse.isActive())
+                if outcome == "complete":
+                    self.desktop.power.assert_called_once_with("shutdown")
+                else:
+                    self.desktop.power.assert_not_called()
+
     def test_queue_beside_sources_with_optional_full_page(self):
         from deskrelay.services.discovery import Entry
 

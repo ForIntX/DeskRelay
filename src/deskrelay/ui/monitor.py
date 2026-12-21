@@ -22,6 +22,7 @@ from ..core.jobs import (
     ExistingProcess,
     JobCommand,
 )
+from ..diagnostics import failure, log
 from ..i18n import job_title, tr
 from ..services.actions import finish
 from ..services.discovery import SOURCE_NAMES
@@ -335,6 +336,12 @@ class Monitor(QWidget):
                     self.jobs.append(watcher(*data))
                 elif kind == "command":
                     self.jobs.append(JobCommand(*data))
+            log.info(
+                "monitor started kinds=%s action=%s test=%s",
+                [row[0] for row in self.queue],
+                self.selected_action,
+                self.dry_run,
+            )
             self.timer = CompletionTimer(self.jobs, delay=self.delay.value())
             self.controls()
             if self.dry_run:
@@ -360,6 +367,8 @@ class Monitor(QWidget):
                     self.window.alert(self.progress.text())
             else:
                 self.pulse.stop()
+                self.timer = None  # disarm before potentially reentrant OS calls
+                log.info("countdown expired")
                 result = finish(
                     self.db,
                     self.window.desktop,
@@ -428,25 +437,31 @@ class Monitor(QWidget):
 
     def cancel(self):
         if self.timer:
+            log.info("monitor canceled")
             self.reset(tr("İzleme iptal edildi. Başlatılan komutlar çalışmaya devam eder."))
             try:
                 self.db.save(monitoring=None)
-            except Exception:
+            except Exception as error:
+                failure("monitor cancel persistence", error)
                 self.progress.setText(tr("İzleme iptal edildi. Durum kaydedilemedi."))
 
     def fail(self, error):
+        failure("monitor stopped", error)
         message = tr("İzleme durdu · ") + str(error)
         self.reset(message)
         try:
             self.db.record(self.title, "İşlem başarısız")
-        except Exception:
+        except Exception as exc:
+            failure("monitor history", exc)
             self.progress.setText(message + tr(" · Geçmiş kaydedilemedi."))
-        self.window.alert(tr("İzleme durdu"))
+        self.window.alert(message.splitlines()[0])
 
     def reset(self, message):
         self.pulse.stop()
         self.timer = None
         for job in self.jobs:
+            if getattr(job, "tree", None) is not None:
+                job.tree.close()
             if isinstance(job, JobCommand):
                 job.output.close()
         self.jobs.clear()

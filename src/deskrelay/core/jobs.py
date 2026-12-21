@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psutil
 
+from ..diagnostics import log
 from ..i18n import tr
 from .environment import external_env
 from .process_labels import process_label
@@ -112,17 +113,33 @@ def process_state(pid):
         raise RuntimeError(tr("İşlem durumu belirlenemedi.")) from error
 
 
+def windows_tree(pid, started=None):
+    if os.name == "nt":
+        from ..platforms.windows_jobs import ProcessTree
+
+        return ProcessTree(pid, started)
+    return None
+
+
 class ExistingProcess:
     def __init__(self, pid, start_time):
-        if process_state(pid) != start_time:
+        self.tree = windows_tree(pid, start_time)
+        self.finished = False
+        if self.tree is None and process_state(pid) != start_time:
             raise RuntimeError(tr("Seçilen işlem kapanmış. Listeden tekrar seç."))
         self.pid = pid
         self.start_time = start_time
 
     def poll(self):
-        if process_state(self.pid) != self.start_time:
-            return self.start_time
-        return None
+        if not self.finished:
+            if self.tree is not None:
+                self.finished = self.tree.poll()
+            else:
+                current = process_state(self.pid)
+                if current is not None and current != self.start_time:
+                    raise RuntimeError(tr("İşlem kimliği değişti. Eylem iptal edildi."))
+                self.finished = current is None
+        return self.start_time if self.finished else None
 
 
 class JobCommand:
@@ -142,9 +159,16 @@ class JobCommand:
             self.output.close()
             raise
         threading.Thread(target=self.process.wait, daemon=True).start()
+        try:
+            self.tree = windows_tree(self.process.pid)
+        except Exception:
+            self.output.close()
+            raise
 
     def poll(self):
         status = self.process.poll()
+        if not status and self.tree is not None and not self.tree.poll():
+            return None
         if status is None:
             return None
         if status:
@@ -169,6 +193,12 @@ class CompletionTimer:
 
     def remaining(self):
         completed = tuple(job.poll() for job in self.jobs)
+        if completed != self.progress:
+            log.info(
+                "monitor completed=%d total=%d",
+                sum(item is not None for item in completed),
+                len(completed),
+            )
         self.progress = completed
         if None in completed:
             self.completed = self.deadline = None
@@ -176,6 +206,7 @@ class CompletionTimer:
         now = self.now()
         if completed != self.completed:
             self.completed = completed
+            log.info("countdown started delay=%d", self.delay)
             self.deadline = now + self.delay
             self.span = self.delay
         return max(0, math.ceil(self.deadline - now))
@@ -184,6 +215,7 @@ class CompletionTimer:
         if self.deadline is not None:
             now = self.now()
             self.deadline = max(self.deadline, now) + POSTPONE_SECONDS
+            log.info("countdown snoozed seconds=%d", POSTPONE_SECONDS)
             self.span = math.ceil(self.deadline - now)
 
 

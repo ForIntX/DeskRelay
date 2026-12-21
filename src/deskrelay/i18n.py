@@ -18,6 +18,8 @@ def tr(source, **values):
 
 
 ENGLISH = {
+    "İşlem başarısız oldu (çıkış kodu {status}).": "Process failed (exit code {status}).",
+    "İşlem kimliği değişti. Eylem iptal edildi.": "Process identity changed. Action canceled.",
     "Açılış doğrulanamadı · ": "Could not verify launch · ",
     "Açılış istendi · {count}": "Launch requested · {count}",
     "Günlük klasörünü aç": "Open Logs Folder",
