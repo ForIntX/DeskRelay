@@ -56,7 +56,19 @@ jobs:
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
           echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
           echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Check for an existing release or draft
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > tags.txt
+          if grep -Fxq "$TAG" tags.txt; then
+            echo "Release or draft already exists for $TAG. Skipping duplicate."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.existing.outputs.skip != 'true'
         with:
           github-token: ${{ github.token }}
           run-id: ${{ env.BUILD_ID }}
@@ -64,6 +76,7 @@ jobs:
           merge-multiple: true
           path: packages
       - name: Verify the six installers and calculate checksums
+        if: steps.existing.outputs.skip != 'true'
         working-directory: packages
         run: |
           set -euo pipefail
@@ -76,9 +89,11 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/attest@v4
+        if: steps.existing.outputs.skip != 'true'
         with:
           subject-path: packages/*
       - name: Create a private draft for review
+        if: steps.existing.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
