@@ -7,6 +7,7 @@ from pathlib import Path
 import psutil
 
 from ..core.environment import external_env
+from ..diagnostics import log, failure
 from ..i18n import tr
 
 
@@ -55,11 +56,13 @@ class Desktop:
         return {"id": str(path), "name": path.stem}
 
     def restore(self, apps, excluded):
-        live = {} if self.unavailable else {app["id"]: app for app in self.scan()}
+        normalize = str.casefold if platform.system() == "Windows" else str
+        excluded = {normalize(key) for key in excluded}
+        live = {} if self.unavailable else {normalize(app["id"]): app for app in self.scan()}
         failures = []
         count = 0
         for app in apps:
-            key = app["id"]
+            key = normalize(app["id"])
             if key in excluded:
                 continue
             folders = [
@@ -72,9 +75,11 @@ class Desktop:
             if key in live and not folders:
                 continue
             try:
-                self.launch(key, list(dict.fromkeys(folders)))
+                self.launch(app["id"], list(dict.fromkeys(folders)))
                 live[key] = {"folders": [*live.get(key, {}).get("folders", []), *folders]}
                 count += 1
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                failure("restore launch", error)
                 failures.append(app["name"])
+        log.info("restore submitted=%d failed=%d", count, len(failures))
         return count, failures

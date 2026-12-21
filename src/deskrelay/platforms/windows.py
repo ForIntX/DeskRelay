@@ -1,70 +1,143 @@
 import ctypes
 import os
+import re
 import subprocess
+from collections import Counter
 from ctypes import wintypes
 from pathlib import Path
 
-import psutil
-
+from ..core.environment import external_env
+from ..diagnostics import failure, log
 from ..i18n import tr
-from . import Desktop, startup_args
+from . import Desktop, startup_args, win32
+
+SYSTEM = {
+    "applicationframehost.exe",
+    "shellexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "startmenuexperiencehost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+    "sihost.exe",
+    "dwm.exe",
+    "svchost.exe",
+    "runtimebroker.exe",
+    "systemsettingsbroker.exe",
+    "taskhostw.exe",
+    "conhost.exe",
+    "devam.exe",
+    "deskrelay.exe",
+}
 
 
 class Windows(Desktop):
     commands = {"shutdown": ["shutdown.exe", "/s", "/t", "0"]}
     registry = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
+    def session(self):
+        return win32.logon_id()
+
     def scan(self):
-        user = ctypes.windll.user32
+        if not hasattr(self, "api"):
+            self.api = win32.WindowAPI()
         rows = {}
-
-        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        def visit(hwnd, _):
-            handle = wintypes.HWND(hwnd)
-            if user.IsWindowVisible(handle) and user.GetWindowTextLengthW(handle) > 0:
-                pid = wintypes.DWORD()
-                user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-                try:
-                    exe = Path(psutil.Process(pid.value).exe())
-                    if (
-                        pid.value != os.getpid()
-                        and exe.name.lower()
-                        not in (
-                            "explorer.exe",
-                            "applicationframehost.exe",
-                            "shellexperiencehost.exe",
-                            "searchhost.exe",
-                            "devam.exe",
-                            "deskrelay.exe",
-                        )
-                        and exe.suffix.lower() == ".exe"
-                    ):
-                        rows[str(exe)] = self.manual(exe)
-                except (OSError, psutil.Error):
-                    pass
-            return True
-
-        if not user.EnumWindows(visit, 0):
-            raise OSError(tr("Pencere listesi alınamadı."))
-        return sorted(rows.values(), key=lambda r: r["name"])
+        skipped = Counter()
+        for hwnd in win32.enum_handles():
+            try:
+                reason = self.api.exclusion(hwnd)
+                if reason:
+                    skipped[reason] += 1
+                    continue
+                pid = self.api.pid(hwnd)
+                if not pid or pid == os.getpid():
+                    skipped["self/system"] += 1
+                    continue
+                path, app = self.api.application(hwnd, pid)
+                if (
+                    path.name.lower() in SYSTEM
+                    or not path.is_absolute()
+                    or path.suffix.lower() != ".exe"
+                ):
+                    skipped["system"] += 1
+                    continue
+                if app and "!" in app:
+                    key = "aumid:" + app
+                elif not Path(path).is_file():
+                    skipped["unavailable"] += 1
+                    continue
+                else:
+                    key = str(path)
+                if key.casefold() in rows:
+                    skipped["duplicate"] += 1
+                    continue
+                rows[key.casefold()] = {"id": key, "name": path.stem}
+            except (OSError, ValueError) as error:
+                skipped["inaccessible"] += 1
+                failure("window skipped", error)
+        log.info("workspace applications=%d excluded=%s", len(rows), dict(skipped))
+        return sorted(rows.values(), key=lambda row: (row["name"].casefold(), row["id"]))
 
     def launch(self, key, folders):
+        if key.startswith("aumid:"):
+            app = key[6:]
+            if not re.fullmatch(r"[\w.-]+![\w.-]+", app):
+                raise ValueError("Invalid application identity")
+            os.startfile("shell:AppsFolder\\" + app)
+            return
         path = Path(key)
-        if not path.is_absolute() or path.suffix.lower() != ".exe" or not path.is_file():
-            raise ValueError(key)
-        subprocess.Popen([str(path)])
+        if (
+            not path.is_absolute()
+            or path.suffix.lower() != ".exe"
+            or not path.is_file()
+            or path.name.lower() in SYSTEM
+        ):
+            raise ValueError("Unavailable executable")
+        subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
 
     def power(self, action):
-        if action == "shutdown":
-            return super().power(action)
-        if action == "lock":
-            ok = ctypes.windll.user32.LockWorkStation()
-        elif action == "sleep":
-            ok = ctypes.windll.powrprof.SetSuspendState(False, False, False)
-        else:
-            raise ValueError(action)
-        if not ok:
-            raise OSError(tr("Sistem isteği reddetti."))
+        try:
+            if action == "shutdown":
+                cmd = self.commands[action].copy()
+                if os.name == "nt":
+                    cmd[0] = str(Path(os.environ["SystemRoot"]) / "System32" / "shutdown.exe")
+                result = subprocess.run(
+                    cmd,
+                    check=True,
+                    capture_output=True,
+                    timeout=15,
+                    env=external_env(),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                log.info("shutdown accepted returncode=%s", result.returncode)
+            elif action == "lock":
+                win32.checked(win32.bind("user32", "LockWorkStation", wintypes.BOOL)())
+            elif action == "sleep":
+                suspend = win32.bind(
+                    "powrprof", "SetSuspendState", ctypes.c_ubyte, *([ctypes.c_ubyte] * 3)
+                )
+                win32.checked(suspend(False, False, False))
+            else:
+                raise ValueError(action)
+        except subprocess.TimeoutExpired as error:
+            failure("shutdown timeout", error)
+            raise RuntimeError(tr("Windows yanıt vermedi. İstek tekrar gönderilmedi.")) from error
+        except (OSError, subprocess.CalledProcessError) as error:
+            failure("power denied", error)
+            if isinstance(error, subprocess.CalledProcessError):
+                code = error.returncode
+                detail = (
+                    (error.stderr or error.stdout or b"")
+                    .decode("oem" if os.name == "nt" else "utf-8", errors="replace")
+                    .strip()
+                )
+            else:
+                code = getattr(error, "winerror", None) or error.errno
+                detail = error.strerror
+            message = tr("Windows isteği başarısız oldu (kod {code}).", code=code)
+            if code in (5, 1314):
+                message += " " + tr("Windows bu işlem için izin vermedi.")
+            raise RuntimeError(message + " " + (detail or "")[:300]) from error
 
     def enabled(self):
         import winreg

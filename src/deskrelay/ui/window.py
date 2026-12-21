@@ -1,5 +1,7 @@
-from PySide6.QtCore import QLibraryInfo, QTimer, QTranslator
-from PySide6.QtGui import QColor
+import sys
+
+from PySide6.QtCore import QLibraryInfo, QTimer, QTranslator, QUrl
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import diagnostics
 from ..i18n import job_title, language, set_language, tr
 from .monitor import Monitor
 from .session import SessionPage
@@ -186,8 +189,15 @@ class Window(QMainWindow):
         tip.setWordWrap(True)
         layout.addWidget(tip)
         layout.addStretch()
-        row(layout, button("DeskRelay’den çık", self.quit_app), None)
+        actions = row(layout, button("DeskRelay’den çık", self.quit_app), None)
+        if sys.platform == "win32":
+            actions.addWidget(button("Günlük klasörünü aç", self.open_logs))
         return page
+
+    def open_logs(self):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(diagnostics.folder()))):
+            diagnostics.log.error("open_logs failed")
+            QMessageBox.warning(self, "DeskRelay", tr("Günlük klasörü açılamadı."))
 
     def translate_qt(self):
         app = QApplication.instance()
@@ -232,9 +242,14 @@ class Window(QMainWindow):
     def alert(self, message):
         if self.tray.isVisible() and self.tray.supportsMessages():
             self.tray.showMessage("DeskRelay", message)
-        elif not self.isVisible():
-            self.reveal()
+            diagnostics.log.info("notification submitted to Qt tray")
+        elif not self.isVisible() or sys.platform == "win32":
+            diagnostics.log.info("notification fallback=in_app")
+            if not self.isVisible() or self.isMinimized():
+                self.reveal()
             self.goto(1)
+            if not self.monitor.timer and sys.platform == "win32":
+                self.monitor.progress.setText(message)
 
     def quit_app(self):
         if self.monitor.timer:

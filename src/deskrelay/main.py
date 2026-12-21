@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from . import diagnostics
 from .core.store import Store
 from .i18n import set_language, tr
 from .platforms import desktop
@@ -14,6 +15,28 @@ from .ui.window import Window
 
 def main():
     app = QApplication(sys.argv)
+    if sys.platform != "win32":
+        return launch(app)
+    try:
+        diagnostics.start()
+        return launch(app)
+    except Exception as error:
+        diagnostics.failure("startup", error)
+        if "--smoke-test" in sys.argv:
+            raise
+        QMessageBox.critical(
+            None,
+            "DeskRelay",
+            tr("DeskRelay başlatılamadı. Günlük klasörünü kontrol edin.")
+            + "\n"
+            + str(diagnostics.folder())
+            + "\n"
+            + type(error).__name__,
+        )
+        return 1
+
+
+def launch(app):
     app.setApplicationName("Devam2")
     app.setStyle("Fusion")
     # Keep both the database and single-instance lock for existing installations.
@@ -43,6 +66,7 @@ def run(app, root, smoke=False):
     try:
         set_language(db.get("language"))
         backend = desktop()
+        diagnostics.log.info("platform=%s initialized", type(backend).__name__)
         session = backend.session()
         if sys.platform == "linux" and not smoke:
             old = (
@@ -66,6 +90,7 @@ def run(app, root, smoke=False):
                 db.save(migrated=True)
         interrupted = db.recover()
         fresh = db.begin(session)
+        diagnostics.log.info("session fresh=%s interrupted=%s", fresh, bool(interrupted))
         window = Window(
             db, backend, login=not smoke and fresh and "--login" in sys.argv and backend.enabled()
         )

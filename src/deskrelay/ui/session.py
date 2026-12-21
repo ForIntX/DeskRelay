@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..diagnostics import failure
 from ..i18n import language, tr
 from .style import Sky
 from .widgets import ComboBox, bind, button, card, label, row
@@ -133,6 +134,7 @@ class SessionPage(QWidget):
                 self.live = live
                 self.render()
         except Exception as error:
+            failure("workspace", error)
             self.tip.setText(tr("Otomatik tarama yapılamadı · ") + str(error))
 
     def snapshot(self):
@@ -230,19 +232,40 @@ class SessionPage(QWidget):
             self.mode.setCurrentIndex(0)
             self.render()
         except Exception as error:
+            failure("workspace", error)
             self.tip.setText(str(error))
 
     def open_selected(self, apps=None):
         try:
-            n, failed = self.desktop.restore(
-                self.snap["apps"] if apps is None else apps, self.excluded
-            )
+            chosen = self.snap["apps"] if apps is None else apps
+            n, failed = self.desktop.restore(chosen, self.excluded)
+            if n and sys.platform == "win32":
+                pending = [
+                    a for a in chosen if a["id"] not in self.excluded and a["name"] not in failed
+                ]
+                QTimer.singleShot(8000, self, lambda: self.verify_launch(pending))
             self.tip.setText(
                 tr("Açılamadı · ") + ", ".join(failed)
                 if failed
+                else tr("Açılış istendi · {count}", count=n)
+                if n and sys.platform == "win32"
                 else tr("{count} uygulama açıldı.", count=n)
                 if n
                 else tr("Açılacak yeni uygulama yok.")
             )
         except Exception as error:
+            failure("workspace", error)
             self.tip.setText(str(error))
+
+    def verify_launch(self, apps):
+        from ..diagnostics import log
+
+        try:
+            live = {a["id"].casefold() for a in self.desktop.scan()}
+            missing = [a["name"] for a in apps if a["id"].casefold() not in live]
+            log.info("restore checked=%d unverified=%d", len(apps), len(missing))
+            if missing:
+                self.tip.setText(tr("Açılış doğrulanamadı · ") + ", ".join(missing))
+        except Exception as error:
+            failure("restore verification", error)
+            self.tip.setText(tr("Açılış doğrulanamadı · ") + str(error))
