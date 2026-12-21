@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deskrelay-desktop"
+version = "2.0.0b1"
+description = "Restore your workspace and automate desktop actions when jobs finish."
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.7,<7",
+    "psutil>=5.9,<8",
+    "jeepney>=0.8; sys_platform=='linux'",
+    "pyobjc-framework-Cocoa>=10; sys_platform=='darwin'",
+    "winrt-runtime>=4.2,<5; sys_platform=='win32' and python_version >= '3.11'",
+    "winrt-Windows.Media.Control; sys_platform=='win32' and python_version >= '3.11'",
+    "winrt-Windows.Media; sys_platform=='win32' and python_version >= '3.11'",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6.11,<7", "ruff"]
+
+[project.gui-scripts]
+deskrelay = "deskrelay.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,32 @@
+# Python and test output
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+/artifacts/
+/runtime.json
+*.egg-info/
+
+# Local development environment
+.vscode/
+*.code-workspace
+.idea/
+.env
+.env.*
+*.log
+*~
+.DS_Store
+
+# Local launchers and session data
+*.desktop
+/shortcuts/
+oturum.json
+settings.json
+
+.ruff_cache/
+*.spec

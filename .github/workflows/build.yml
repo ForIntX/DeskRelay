@@ -1,0 +1,88 @@
+name: Build and test DeskRelay
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm squashfs-tools libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xfixes0 libxcb-randr0 libxcb-shape0 libx11-xcb1
+      - run: python -m pip install ".[build]"
+      - if: runner.os == 'Windows'
+        run: |
+          python -c "from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager; from winrt.windows.media import MediaPlaybackAutoRepeatMode; from winrt.runtime import ApartmentType, init_apartment, uninit_apartment"
+      - if: runner.os == 'macOS'
+        run: |
+          python -c "from deskrelay.platforms.macos_media import SCRIPT; print(SCRIPT)" > "$RUNNER_TEMP/quicktime.js"
+          osacompile -l JavaScript -o "$RUNNER_TEMP/quicktime.scpt" "$RUNNER_TEMP/quicktime.js"
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --windowed --name DeskRelay --paths src launch.py
+      - if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist/DeskRelay/DeskRelay --smoke-test
+          runtime="$RUNNER_TEMP/runtime"
+          gh api repos/AppImage/type2-runtime/releases/tags/continuous --jq '.assets[] | select(.name=="runtime-x86_64")' > runtime.json
+          curl -fsSL "$(jq -r .browser_download_url runtime.json)" -o "$runtime"
+          echo "$(jq -r '.digest | sub("^sha256:";"")' runtime.json)  $runtime" | sha256sum -c -
+          APPIMAGE_RUNTIME="$runtime" packaging/linux.sh
+          mkdir artifacts
+          cp dist/*.deb dist/*.rpm dist/*.AppImage artifacts/
+          chmod +x artifacts/*.AppImage
+          timeout 60 artifacts/*.AppImage --appimage-extract-and-run --smoke-test
+      - if: runner.os == 'Windows'
+        run: ./packaging/windows.ps1
+      - if: runner.os == 'macOS'
+        run: |
+          bash packaging/macos.sh
+          test ! -e /Applications/DeskRelay.app
+          sudo installer -pkg artifacts/*.pkg -target /
+          codesign --verify --deep --strict /Applications/DeskRelay.app
+          /Applications/DeskRelay.app/Contents/MacOS/DeskRelay --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskRelay-${{ matrix.os }}
+          path: artifacts/
+          if-no-files-found: error
+
+  linux-install:
+    needs: desktop
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'debian:13', 'fedora:latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeskRelay-ubuntu-22.04
+          path: artifacts
+      - name: Install, open all pages under X11, then uninstall
+        run: |
+          docker run --rm -v "$PWD/artifacts:/packages:ro" \
+            -v "$PWD/packaging/test-linux.sh:/test.sh:ro" \
+            "${{ matrix.image }}" bash /test.sh
