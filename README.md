@@ -4,7 +4,7 @@
 
 Start a video export, leave yourself a note, and let DeskRelay shut down your computer when the export succeeds. Next time you sign in, you can see where you left off and reopen the apps you need.
 
-[Installation](#installation) · [First run](#try-it-in-test-mode) · [Screenshots in English and Turkish](docs/README.md) · [Development](#development)
+[Download DeskRelay](https://github.com/ForIntX/DeskRelay/releases) · [Installation](#installation) · [First run](#try-it-in-test-mode) · [Screenshots in English and Turkish](docs/README.md) · [Development](#development)
 
 ![DeskRelay workspace with notes and a list of apps from the previous session](docs/en/workspace.png)
 
@@ -12,7 +12,7 @@ Start a video export, leave yourself a note, and let DeskRelay shut down your co
 
 ## Installation
 
-When beta packages are available, open the file for your system. Packaged builds include Python. Your operating system may ask for installation approval or an administrator password.
+Open [GitHub Releases](https://github.com/ForIntX/DeskRelay/releases), select a beta and download the file for your system under **Assets**. The source code archives are for developers. Packaged builds include Python. Your operating system may ask for installation approval or an administrator password.
 
 | System | Package | How to install |
 | --- | --- | --- |
