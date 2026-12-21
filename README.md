@@ -62,7 +62,7 @@ In **Settings**, you can enable startup at sign-in, automatic restore and tray b
 | Source | What counts as completion |
 | --- | --- |
 | Command | DeskRelay starts the executable directly without a shell and checks for exit code zero. |
-| Process | DeskRelay waits for the selected process to exit. It cannot verify whether a task inside a long-running app succeeded. |
+| Process | DeskRelay waits for the selected process to exit. On Windows it also waits for observed child processes and cancels the action on a nonzero exit or failed read. It cannot verify whether a task inside a long-running app succeeded. |
 | Codex | DeskRelay reads local session logs to track an active turn. Search for `Codex` to see these jobs. |
 | Media | DeskRelay tracks playback to the end. Closing the player early or switching tracks does not count as completion. |
 | Partial download | Information only. A temporary file disappearing cannot confirm success or trigger a power action. |
@@ -103,7 +103,7 @@ DeskRelay identifies common tools from the process name and a few arguments. Aut
 | --- | --- |
 | Linux X11 | Window discovery uses `wmctrl`. Launching apps uses `gio`. DeskRelay can detect VS Code and Nemo folders. Media players must report duration and position over MPRIS. |
 | Linux Wayland | Use **My list** for manual selection and automatic restore. Automatic window discovery is disabled. |
-| Windows | Win32 window discovery and Windows media sessions. Ambiguous sessions from the same app are skipped. Media support requires Python 3.11 or newer when running from source. |
+| Windows | Win32 window discovery and Windows media sessions. Ambiguous sessions from the same app are disabled. A verified stop at the endpoint must follow observed progress. A pause or a disappearing session does not establish completion. Media support requires Python 3.11 or newer when running from source. |
 | macOS | AppKit window discovery and saved files in QuickTime Player. Enable QuickTime tracking in **Media** each session. Some features require Automation or Accessibility permission. |
 
 Select a playing item in **Media** or **All jobs**. Start with `--media` to open the media tab directly. When available, the row shows playback progress and estimated time remaining.
@@ -139,6 +139,8 @@ python3 -m venv .venv
 ```
 
 ### Windows PowerShell
+
+See the [Windows build instructions and interactive checklist](docs/windows-smoke.md). Windows diagnostics are available under **Settings → Open Logs Folder** in `%LOCALAPPDATA%\DeskRelay\logs`.
 
 ```powershell
 py -3.12 -m venv .venv
