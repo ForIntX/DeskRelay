@@ -28,7 +28,7 @@ from ..services.discovery import SOURCE_NAMES
 from ..services.media import MediaWatch
 from ..services.native_media import BackgroundWatch, NativePlayer
 from ..services.progress import duration, media_progress
-from .action_review import ACTIONS, ActionPicker, Review, description
+from .action_review import ACTIONS, ActionPicker, Review, description, test_mode_notice
 from .sources import Sources
 from .widgets import DelaySpinBox, bind, button, card, label, row
 
@@ -183,7 +183,10 @@ class Monitor(QWidget):
             return
         key = self.action.key
         preview = self.preview.isChecked()
-        self.summary.setText(description(key, preview, self.delay.value()))
+        if self.timer and self.dry_run:
+            self.summary.setText(test_mode_notice(self.selected_action))
+        else:
+            self.summary.setText(description(key, preview, self.delay.value()))
         if self.queue_hidden:
             self.start.setText(tr("Listeyi kontrol et"))
         else:
@@ -334,6 +337,8 @@ class Monitor(QWidget):
                     self.jobs.append(JobCommand(*data))
             self.timer = CompletionTimer(self.jobs, delay=self.delay.value())
             self.controls()
+            if self.dry_run:
+                self.window.alert(test_mode_notice(self.selected_action))
             self.pulse.start(200 if any(k == "media" for k, _, _ in self.queue) else 750)
             self.tick()
         except Exception as error:

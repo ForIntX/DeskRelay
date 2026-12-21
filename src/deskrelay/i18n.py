@@ -18,6 +18,10 @@ def tr(source, **values):
 
 
 ENGLISH = {
+    "Deneme modu açık. Bilgisayarınız kapatılmayacak.": "Test mode is on. Your computer will not shut down.",
+    "Deneme modu açık. Bilgisayarınız uykuya alınmayacak.": "Test mode is on. Your computer will not go to sleep.",
+    "Deneme modu açık. Ekranınız kilitlenmeyecek.": "Test mode is on. Your screen will not lock.",
+    "Deneme modu açık. Komutlar çalışır, bilgisayarınız kapatılmayacak.": "Test mode is on. Commands run, but your computer will not shut down.",
     "Gizle": "Hide",
     "Listeyi kontrol et": "Review list",
     "Seçilen Codex işi değişti. Listeden tekrar seç.": "The selected Codex task changed. Select it again.",

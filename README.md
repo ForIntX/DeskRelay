@@ -39,6 +39,8 @@ DeskRelay starts in English. Select **Settings → Language → Türkçe** to sw
 3. Choose **Add to list**, set the delay to 10 seconds and select **Start monitoring**.
 4. After the command and countdown finish, open **History** and look for **Test complete**.
 
+> **When monitoring starts in test mode, DeskRelay sends a desktop notification and keeps a reminder on screen.** If you choose Shut down, the reminder explicitly says your computer will not shut down.
+>
 > **Test mode runs the commands you enter.** It skips the final action. Canceling monitoring does not stop commands that have already started. Save your work before enabling a real shutdown.
 
 ![Three jobs in test mode with one complete and two running](docs/en/monitoring.png)

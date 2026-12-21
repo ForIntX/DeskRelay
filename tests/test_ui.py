@@ -75,6 +75,50 @@ class Widgets(unittest.TestCase):
         self.assertEqual(self.db.history()[0][2], "Deneme tamamlandı")
         self.desktop.power.assert_not_called()
 
+    def test_preview_notice_once_per_start_and_persistent_across_languages(self):
+        from unittest.mock import patch
+
+        from deskrelay.services.discovery import Entry
+
+        w = self.window
+        m = w.monitor
+        w.goto(1)
+        m.delay.setValue(10)
+        with (
+            patch.object(w, "alert") as alert,
+            patch("deskrelay.ui.monitor.ExistingProcess") as job,
+            patch.object(m, "review", return_value=True),
+        ):
+            job.return_value.poll.return_value = None
+            for choice, expected in zip(
+                m.action.group.buttons(),
+                ("kapatılmayacak", "kilitlenmeyecek", "uykuya alınmayacak", "kapatılmayacak"),
+            ):
+                choice.click()
+                m.sources.display([Entry((3, 1), "demo", "3", "Çalışıyor", (3, 1))])
+                m.sources.table.topLevelItem(0).setSelected(True)
+                m.arm()
+                m.tick()
+                m.arm()
+                alert.assert_called_once_with(m.summary.text())
+                self.assertIn(expected, m.summary.text())
+                self.assertTrue(m.summary.isVisible())
+                w.language.setCurrentIndex(w.language.findData("en"))
+                self.assertIn("Test mode is on.", m.summary.text())
+                if m.selected_action == "shutdown":
+                    self.assertIn("will not shut down", m.summary.text())
+                w.language.setCurrentIndex(w.language.findData("tr"))
+                alert.assert_called_once()
+                m.cancel()
+                alert.reset_mock()
+            m.preview.setChecked(False)
+            m.sources.table.topLevelItem(0).setSelected(True)
+            m.arm()
+            self.assertIsNotNone(m.timer)
+            alert.assert_not_called()
+            m.cancel()
+        self.desktop.power.assert_not_called()
+
     def test_queue(self):
         monitor = self.window.monitor
         monitor.sources.tabs.setCurrentIndex(monitor.sources.tabs.count() - 1)

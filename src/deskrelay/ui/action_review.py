@@ -48,6 +48,16 @@ class ActionPicker(QWidget):
         return self.group.checkedButton().objectName()
 
 
+def test_mode_notice(key):
+    messages = {
+        "shutdown": "Deneme modu açık. Bilgisayarınız kapatılmayacak.",
+        "sleep": "Deneme modu açık. Bilgisayarınız uykuya alınmayacak.",
+        "lock": "Deneme modu açık. Ekranınız kilitlenmeyecek.",
+        "notify": "Deneme modu açık. Komutlar çalışır, bilgisayarınız kapatılmayacak.",
+    }
+    return tr(messages[key])
+
+
 def description(key, preview, delay):
     if preview:
         return tr("Deneme modu · Komutlar çalışır, bitiş eylemi uygulanmaz.")
