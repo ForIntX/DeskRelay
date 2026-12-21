@@ -67,3 +67,15 @@ def sessions():
         return asyncio.run(asyncio.wait_for(read(), timeout=4))
     finally:
         uninit_apartment()
+
+
+def check_runtime():
+    # Projections returned by WinRT may be imported dynamically by the runtime.
+    from winrt.windows.foundation import AsyncStatus
+    from winrt.windows.foundation.collections import IVectorView
+    from winrt.windows.media import MediaPlaybackAutoRepeatMode
+    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
+    from winrt.windows.storage.streams import IRandomAccessStreamReference
+
+    return (AsyncStatus, IVectorView, MediaPlaybackAutoRepeatMode,
+            GlobalSystemMediaTransportControlsSessionManager, IRandomAccessStreamReference)

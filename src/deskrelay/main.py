@@ -116,6 +116,12 @@ def run(app, root, smoke=False):
         show_page(page)
         window.show()
         if smoke:
+            if sys.platform == "win32":
+                from .platforms.windows_media import check_runtime
+                check_runtime()
+                backend.scan()
+                if sys.maxsize <= 2**32:
+                    raise RuntimeError("Expected a 64-bit build")
             for index in (0, 1, 2, 3, 0):
                 window.goto(index)
                 app.processEvents()
@@ -126,6 +132,8 @@ def run(app, root, smoke=False):
             QTimer.singleShot(400, app.quit)
         result = app.exec()
         db.save(running=False)
+        if smoke and result==0:
+            diagnostics.log.info("smoke passed frozen=%s",bool(getattr(sys,"frozen",False)))
         return result
     finally:
         db.db.close()
