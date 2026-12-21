@@ -24,6 +24,18 @@ Stop on any command failure. Check the log for `smoke passed frozen=True`. The s
 
 The installer is `artifacts\DeskRelay-Windows-x64-Setup.exe`. The [CI workflow](../.github/workflows/build.yml) also installs it, verifies the Start menu shortcut, smoke-tests the installed executable and uninstalls it. The CI-only PowerShell script assumes a disposable runner. The two-window fixture uses Win32. The restore fixture uses the .NET Framework C# compiler if available and closes its own window after four seconds.
 
+## Run the Windows regression suite
+
+With the dependencies above and DeskRelay installed, run the following from the repository root. This uses a temporary database and needs no elevation.
+
+```powershell
+& $python scripts\test_windows.py
+```
+
+To test a local build instead, append `--exe .\dist\DeskRelay\DeskRelay.exe`. The runner executes the complete unittest suite, queries the actual Windows media service on a worker thread, then checks source and executable startup in separate processes. It verifies fresh log entries for each smoke run. A missing executable, a failed stage, a timeout or a skipped unit test makes the run fail. The desktop fixture requires the Windows .NET Framework x64 C# compiler.
+
+Each run writes a new folder under `%LOCALAPPDATA%\DeskRelay\tests`. The suite mocks power actions. The hidden-window test starts two disposable Python processes and checks that the second exit triggers exactly one simulated shutdown request. A successful media query with zero sessions only confirms access to the service. Use the interactive checklist for real playback and desktop behavior.
+
 ## Interactive checklist
 
 Record the commit, Windows edition/build, architecture, source or installed build, and browser/player version. Repeat with English and Turkish on an isolated test account. Keep **Test mode** on for all power-action selections. Never use a real power action on a development machine.

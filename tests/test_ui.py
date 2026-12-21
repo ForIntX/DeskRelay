@@ -86,6 +86,7 @@ class Widgets(unittest.TestCase):
 
     def test_notification_fallback_and_log_folder(self):
         from unittest.mock import patch
+
         from deskrelay import diagnostics
 
         w = self.window
@@ -99,7 +100,9 @@ class Widgets(unittest.TestCase):
 
     def test_hidden_timer_fires_once_without_power(self):
         from unittest.mock import patch
+
         from PySide6.QtTest import QTest
+
         from deskrelay.services.discovery import Entry
 
         w = self.window
@@ -552,6 +555,7 @@ class Widgets(unittest.TestCase):
 
     def test_background_action_once_failure_and_cancel(self):
         from unittest.mock import patch
+
         from deskrelay.services.discovery import Entry
 
         w = self.window
@@ -772,6 +776,7 @@ class Widgets(unittest.TestCase):
 
     def test_queue_controls_stay_with_the_list(self):
         from PySide6.QtCore import QPoint
+
         from deskrelay.i18n import set_language
 
         self.addCleanup(set_language, "tr")
@@ -807,7 +812,7 @@ class Widgets(unittest.TestCase):
 
     def test_delay_arrows_and_language_dropdown(self):
         from PySide6.QtTest import QTest
-        from PySide6.QtWidgets import QStyle, QStyleOptionSpinBox, QStyleOptionComboBox
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStyleOptionSpinBox
 
         self.window.resize(920, 650)
         delay = self.window.monitor.delay
@@ -845,3 +850,48 @@ class Widgets(unittest.TestCase):
             delay.setValue(0)
             QTest.mouseClick(delay, Qt.LeftButton, pos=down.center())
             self.assertEqual(delay.value(), 0)
+
+    def test_real_processes_hidden_countdown_once(self):
+        import subprocess
+        from time import monotonic
+        from unittest.mock import patch
+
+        import psutil
+        from PySide6.QtTest import QTest
+
+        from deskrelay.services.discovery import Entry
+
+        w = self.window
+        w.goto(1)
+        m = w.monitor
+        m.delay.setValue(1)
+        m.preview.setChecked(False)
+        m.action.group.buttons()[3].click()
+        command = [sys.executable, "-c", "input()"]
+        with (
+            subprocess.Popen(command, stdin=subprocess.PIPE) as first,
+            subprocess.Popen(command, stdin=subprocess.PIPE) as second,
+            patch.object(w, "alert"),
+            patch.object(m, "review", return_value=True),
+        ):
+            rows = []
+            for child in (first, second):
+                key = child.pid, psutil.Process(child.pid).create_time()
+                rows.append(Entry(key, "worker", str(child.pid), "Çalışıyor", key))
+            m.sources.display(rows)
+            m.sources.table.selectAll()
+            m.arm()
+            w.hide()
+            self.assertEqual(len(m.jobs), 2)
+            first.communicate(b"ok\n", timeout=10)
+            m.tick()
+            self.assertIsNone(m.timer.deadline)
+            self.desktop.power.assert_not_called()
+            second.communicate(b"ok\n", timeout=10)
+            until = monotonic() + 12
+            while m.timer and monotonic() < until:
+                QTest.qWait(50)
+            self.assertIsNone(m.timer)
+            m.tick()
+            self.desktop.power.assert_called_once_with("shutdown")
+            self.assertEqual(len(self.db.history()), 1)
