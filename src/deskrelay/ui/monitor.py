@@ -117,6 +117,8 @@ class Monitor(QWidget):
         self.items.setObjectName("queue")
         self.items.setAlternatingRowColors(True)
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.items.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.items.setResizeMode(QListWidget.Adjust)
         self.items.setUniformItemSizes(True)
         bind(self.items, "İzlenen işler", "accessibleName")
         self.items.currentRowChanged.connect(lambda i: self.remove_button.setEnabled(i >= 0))

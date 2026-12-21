@@ -460,7 +460,9 @@ class Widgets(unittest.TestCase):
         self.app.processEvents()
         items = monitor.items
         self.assertEqual(items.currentRow(), 11)
-        self.assertTrue(items.viewport().rect().contains(items.visualItemRect(items.currentItem())))
+        visible = items.viewport().rect()
+        current = items.visualItemRect(items.currentItem())
+        self.assertTrue(visible.contains(current), f"{current} outside {visible}")
         self.assertGreaterEqual(items.viewport().height(), 3 * items.sizeHintForRow(0))
         self.assertTrue(sources.isVisible())
         self.assertTrue(sources.clock.isActive())
