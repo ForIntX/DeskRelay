@@ -163,3 +163,20 @@ Before each release, check the workflow results for the same commit. The workflo
 Also test the graphical installer, language persistence, sign-in, updates, note retention and removal on actual devices. Record X11 and Wayland results separately. Check package signatures and OS prompts with a clean account. Verify media and power actions on a dedicated test device after saving all work.
 
 [Core](src/deskrelay/core/) · [Platform integrations](src/deskrelay/platforms/) · [Services](src/deskrelay/services/) · [Interface](src/deskrelay/ui/) · [Tests](tests/) · [Packaging](packaging/)
+
+## Verify downloads
+
+Beta installers do not have a Windows or Apple publisher signature. GitHub build attestations let you check the repository and workflow that prepared a download. They do not remove operating system warnings. For example, use GitHub CLI on the downloaded installer.
+
+```sh
+gh attestation verify DeskRelay-Windows-x64-Setup.exe --repo ForIntX/DeskRelay
+```
+
+Compare the SHA-256 digest of your file with its entry in `SHA256SUMS`. On Windows use `Get-FileHash`, on macOS use `shasum -a 256`, and on Linux use `sha256sum`.
+
+## Prepare a beta
+
+1. Push to `main` and wait for **Build and test DeskRelay** to pass. Find the run ID in its URL.
+2. Open **Actions → Prepare DeskRelay beta → Run workflow** on `main`. Enter the successful run ID. Leaving it blank selects the latest successful main build, which may be older than the latest commit.
+3. The workflow reads the beta version from `pyproject.toml`, checks all six files, writes checksums and creates a draft prerelease. You can also push a matching tag such as `v2.0.0b1` on a tested commit.
+4. Review the target commit, installation warnings and assets in **Releases**. Publication is manual.

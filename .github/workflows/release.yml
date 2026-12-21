@@ -1,0 +1,102 @@
+name: Prepare DeskRelay beta
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful main build run ID (leave blank for the latest successful build)
+        required: false
+        type: string
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: deskrelay-beta
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Select a successful main build and check its version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          query="repos/$GH_REPO/actions/workflows/build.yml/runs?branch=main&event=push&status=success"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            query+="&head_sha=$GITHUB_SHA"
+          fi
+          if [[ -z "$BUILD_ID" ]]; then
+            BUILD_ID=$(gh api "$query" --jq '.workflow_runs[0].id // empty')
+          fi
+          [[ "$BUILD_ID" =~ ^[0-9]+$ ]] || { echo "No passing main build found"; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_ID" > run.json
+          jq -e '.path == ".github/workflows/build.yml" and .event == "push" and
+            .head_branch == "main" and .conclusion == "success" and
+            .head_repository.full_name == env.GH_REPO' run.json
+          sha=$(jq -r .head_sha run.json)
+          gh api "repos/$GH_REPO/contents/pyproject.toml?ref=$sha" --jq .content | base64 -d > pyproject.toml
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+b[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" && "$GITHUB_SHA" == "$sha" ]]
+          fi
+          echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_ID }}
+          pattern: DeskRelay-*
+          merge-multiple: true
+          path: packages
+      - name: Verify the six installers and calculate checksums
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          files=(DeskRelay-Windows-x64-Setup.exe DeskRelay-macOS-{arm64,x86_64}.pkg
+                 DeskRelay-amd64.deb DeskRelay-x86_64.{rpm,AppImage})
+          [[ $(find . -mindepth 1 | wc -l) == 6 ]]
+          for file in "${files[@]}"; do
+            [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+          done
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: packages/*
+      - name: Create a private draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          Restore your workspace, track running jobs and choose a final action in one desktop app.
+
+          | Platform | Download |
+          | --- | --- |
+          | Windows x64 | DeskRelay-Windows-x64-Setup.exe |
+          | macOS on Apple silicon | DeskRelay-macOS-arm64.pkg |
+          | macOS on Intel | DeskRelay-macOS-x86_64.pkg |
+          | Debian, Ubuntu and Mint x64 | DeskRelay-amd64.deb |
+          | Fedora x64 | DeskRelay-x86_64.rpm |
+          | Portable Linux x64 | DeskRelay-x86_64.AppImage |
+
+          **Beta notice** — Windows has no publisher signature. macOS has no Developer ID signature or Apple notarization. Your OS may block installation. Keep security protections enabled. Try Test mode first. Commands still run in Test mode.
+
+          [Tested source](https://github.com/$GH_REPO/tree/$BUILD_SHA) · [Build and installation tests](https://github.com/$GH_REPO/actions/runs/$BUILD_ID) · [Verify downloads](https://github.com/$GH_REPO/blob/main/README.md#verify-downloads)
+          NOTES
+          gh release create "$TAG" packages/* --draft --prerelease --target "$BUILD_SHA" \
+            --title "DeskRelay $TAG" --notes-file notes.md
