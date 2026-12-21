@@ -106,6 +106,7 @@ class QuickTimeTests(TestCase):
 
     def test_background_completion(self):
         from time import monotonic, sleep
+
         from deskrelay.platforms.macos_media import parse
         from deskrelay.services.native_media import BackgroundWatch
 

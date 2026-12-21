@@ -35,7 +35,6 @@ ENGLISH = {
     "Windows isteği başarısız oldu (kod {code}).": "Windows request failed (code {code}).",
     "Windows yanıt vermedi. İstek tekrar gönderilmedi.": "Windows did not respond. The request was not retried.",
     "Windows bu işlem için izin vermedi.": "Windows denied permission for this operation.",
-    "Bildirim iletilemedi.": "Notification could not be delivered.",
     "Deneme modu açık. Bilgisayarınız kapatılmayacak.": "Test mode is on. Your computer will not shut down.",
     "Deneme modu açık. Bilgisayarınız uykuya alınmayacak.": "Test mode is on. Your computer will not go to sleep.",
     "Deneme modu açık. Ekranınız kilitlenmeyecek.": "Test mode is on. Your screen will not lock.",

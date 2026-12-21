@@ -2,6 +2,7 @@ import ctypes
 import os
 import re
 import subprocess
+import threading
 from collections import Counter
 from ctypes import wintypes
 from pathlib import Path
@@ -95,7 +96,9 @@ class Windows(Desktop):
         ):
             raise ValueError("Unavailable executable")
         with external_program():
-            subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
+            process = subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
+        # Keep the Windows process handle alive until the launched app exits.
+        threading.Thread(target=process.wait, daemon=True).start()
 
     def power(self, action):
         try:
@@ -118,7 +121,8 @@ class Windows(Desktop):
                 suspend = win32.bind(
                     "powrprof", "SetSuspendState", ctypes.c_ubyte, *([ctypes.c_ubyte] * 3)
                 )
-                win32.checked(suspend(False, False, False))
+                with win32.sleep_permission():
+                    win32.checked(suspend(False, False, False))
             else:
                 raise ValueError(action)
         except subprocess.TimeoutExpired as error:
@@ -137,7 +141,7 @@ class Windows(Desktop):
                 code = getattr(error, "winerror", None) or error.errno
                 detail = error.strerror
             message = tr("Windows isteği başarısız oldu (kod {code}).", code=code)
-            if code in (5, 1314):
+            if code in (5, 1300, 1314):
                 message += " " + tr("Windows bu işlem için izin vermedi.")
             raise RuntimeError(message + " " + (detail or "")[:300]) from error
 
@@ -148,6 +152,13 @@ class Windows(Desktop):
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.registry) as key:
                 return bool(winreg.QueryValueEx(key, "Devam2")[0])
         except FileNotFoundError:
+            return False
+        except OSError as error:
+            failure("startup setting read", error)
+            self.startup_error = tr(
+                "Windows isteği başarısız oldu (kod {code}).",
+                code=getattr(error, "winerror", None) or error.errno,
+            )
             return False
 
     def autostart(self, enabled):

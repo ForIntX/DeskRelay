@@ -1,10 +1,9 @@
 """Keep PyInstaller's bundled libraries out of child processes."""
 
-from contextlib import contextmanager
-from threading import RLock
 import os
 import sys
-
+from contextlib import contextmanager
+from threading import RLock
 
 _launch_lock = RLock()
 
@@ -37,6 +36,7 @@ def external_program():
         yield
         return
     from ctypes import wintypes
+
     from ..platforms.win32 import bind, checked
 
     set_directory = bind("kernel32", "SetDllDirectoryW", wintypes.BOOL, wintypes.LPCWSTR)

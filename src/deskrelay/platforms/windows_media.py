@@ -5,19 +5,19 @@ import sys
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime
-from ..diagnostics import log, failure
-from ..services.media import Playback
-from ..services.windows_playback import SessionUnavailable
 
+from ..diagnostics import failure, log
 from ..i18n import tr
+from ..services.media import Playback
 from ..services.native_media import NativePlayer, sample
+from ..services.windows_playback import SessionUnavailable
 
 
 def snapshot(session, metadata):
     info = session.get_playback_info()
     timeline = session.get_timeline_properties()
     if not info or not timeline or not metadata or not metadata.title:
-        return None
+        return unavailable(session.source_app_user_model_id, "Windows medya bilgisi alınamadı.")
     status = info.playback_status.name.title()
     if status not in ("Playing", "Paused", "Stopped"):
         return None

@@ -183,6 +183,9 @@ class Window(QMainWindow):
         ]:
             check = bind(QCheckBox(), title)
             check.setChecked(default if key == "auto" else self.db.get(key, default))
+            if key == "auto" and isinstance(getattr(self.desktop, "startup_error", None), str):
+                check.setEnabled(False)
+                check.setToolTip(self.desktop.startup_error)
             check.clicked.connect(lambda checked, k=key, w=check: self.option(w, k, checked))
             box.addWidget(check)
         tip = label(self.desktop.unavailable or "Notlar, oturumlar ve geçmiş bu cihazda saklanır.")
@@ -214,6 +217,7 @@ class Window(QMainWindow):
         try:
             self.db.save(language=code)
         except Exception as error:
+            diagnostics.failure("language setting", error)
             self.language.setCurrentIndex(self.language.findData(language()))
             QMessageBox.warning(self, tr("Ayar kaydedilemedi"), str(error))
             return
@@ -236,14 +240,20 @@ class Window(QMainWindow):
             else:
                 self.db.save(**{key: value})
         except Exception as error:
+            diagnostics.failure("settings", error)
             widget.setChecked(not value)
             QMessageBox.warning(self, tr("Ayar kaydedilemedi"), str(error))
 
     def alert(self, message):
         if self.tray.isVisible() and self.tray.supportsMessages():
-            self.tray.showMessage("DeskRelay", message)
-            diagnostics.log.info("notification submitted to Qt tray")
-        elif not self.isVisible() or sys.platform == "win32":
+            try:
+                self.tray.showMessage("DeskRelay", message)
+            except (RuntimeError, OSError) as error:
+                diagnostics.failure("notification", error)
+            else:
+                diagnostics.log.info("notification submitted to Qt tray")
+                return
+        if not self.isVisible() or sys.platform == "win32":
             diagnostics.log.info("notification fallback=in_app")
             if not self.isVisible() or self.isMinimized():
                 self.reveal()

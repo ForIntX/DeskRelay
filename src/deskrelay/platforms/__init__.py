@@ -7,7 +7,7 @@ from pathlib import Path
 import psutil
 
 from ..core.environment import external_env
-from ..diagnostics import log, failure
+from ..diagnostics import failure, log
 from ..i18n import tr
 
 
@@ -31,7 +31,7 @@ def desktop():
 def startup_args():
     exe = Path(sys.executable)
     if getattr(sys, "frozen", False):
-        return [os.getenv("APPIMAGE") or str(exe), "--login"]
+        return [(os.getenv("APPIMAGE") if sys.platform == "linux" else None) or str(exe), "--login"]
     if os.name == "nt" and exe.with_name("pythonw.exe").exists():
         exe = exe.with_name("pythonw.exe")
     source = Path(__file__).resolve().parents[3] / "launch.py"

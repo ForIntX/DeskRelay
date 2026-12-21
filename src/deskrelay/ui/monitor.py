@@ -336,6 +336,8 @@ class Monitor(QWidget):
                     self.jobs.append(watcher(*data))
                 elif kind == "command":
                     self.jobs.append(JobCommand(*data))
+                else:
+                    raise ValueError(tr("Tablodan izlenebilir bir iş seç."))
             log.info(
                 "monitor started kinds=%s action=%s test=%s",
                 [row[0] for row in self.queue],

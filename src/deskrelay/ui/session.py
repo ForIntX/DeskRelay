@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diagnostics import failure
+from ..diagnostics import failure, log
 from ..i18n import language, tr
 from .style import Sky
 from .widgets import ComboBox, bind, button, card, label, row
@@ -114,6 +114,7 @@ class SessionPage(QWidget):
         try:
             self.db.save(**{key: field.toPlainText()})
         except Exception as error:
+            failure("workspace note", error)
             self.window.status.setText(tr("Not kaydedilemedi · ") + str(error))
 
     def poll(self):
@@ -210,6 +211,7 @@ class SessionPage(QWidget):
                     self.db.save(manual=self.manual)
                     self.render()
             except Exception as error:
+                failure("manual app", error)
                 self.tip.setText(str(error))
 
     def remove_app(self):
@@ -258,7 +260,6 @@ class SessionPage(QWidget):
             self.tip.setText(str(error))
 
     def verify_launch(self, apps):
-        from ..diagnostics import log
 
         try:
             live = {a["id"].casefold() for a in self.desktop.scan()}

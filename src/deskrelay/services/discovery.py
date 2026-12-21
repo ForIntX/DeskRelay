@@ -4,13 +4,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..diagnostics import failure
 from ..core.jobs import read_codex_entries, read_process_entries
-from .downloads import partial_downloads
+from ..diagnostics import failure
 from ..platforms.linux_media import browser_hints
+from .downloads import partial_downloads
 from .media import read_media_entries
 from .native_media import entries as native_entries
-
 
 SOURCE_NAMES = {
     "download": "İndirme",

@@ -1,6 +1,7 @@
 """Small, pointer-width-safe Win32 bindings. Imported only by the Windows backend."""
 
 import ctypes as c
+from contextlib import contextmanager
 from ctypes import wintypes as w
 from pathlib import PureWindowsPath
 
@@ -105,7 +106,6 @@ class WindowAPI:
             "WorkerW",
             "Shell_TrayWnd",
             "Shell_SecondaryTrayWnd",
-            "Windows.UI.Core.CoreWindow",
             "tooltips_class32",
         }:
             return "shell"
@@ -150,3 +150,60 @@ class WindowAPI:
                 except OSError as error:
                     failure("window child", error)
         return path, app
+
+
+class TokenPrivilege(c.Structure):
+    # TOKEN_PRIVILEGES with one LUID_AND_ATTRIBUTES entry.
+    _fields_ = [("count", w.DWORD), ("low", w.DWORD), ("high", w.LONG), ("attributes", w.DWORD)]
+
+
+@contextmanager
+def sleep_permission():
+    """SetSuspendState requires an assigned shutdown right. Never request elevation."""
+    current = bind("kernel32", "GetCurrentProcess", w.HANDLE)
+    open_token = bind(
+        "advapi32", "OpenProcessToken", w.BOOL, w.HANDLE, w.DWORD, c.POINTER(w.HANDLE)
+    )
+    lookup = bind("advapi32", "LookupPrivilegeValueW", w.BOOL, w.LPCWSTR, w.LPCWSTR, c.c_void_p)
+    adjust = bind(
+        "advapi32",
+        "AdjustTokenPrivileges",
+        w.BOOL,
+        w.HANDLE,
+        w.BOOL,
+        c.POINTER(TokenPrivilege),
+        w.DWORD,
+        c.POINTER(TokenPrivilege),
+        c.POINTER(w.DWORD),
+    )
+    token = w.HANDLE()
+    checked(open_token(current(), 0x28, c.byref(token)))  # TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES
+    try:
+        requested = TokenPrivilege(1, 0, 0, 2)
+        previous = TokenPrivilege()
+        length = w.DWORD()
+        checked(lookup(None, "SeShutdownPrivilege", c.byref(requested, TokenPrivilege.low.offset)))
+        checked(
+            adjust(
+                token,
+                False,
+                c.byref(requested),
+                c.sizeof(previous),
+                c.byref(previous),
+                c.byref(length),
+            )
+        )
+        # A successful call can still report ERROR_NOT_ALL_ASSIGNED.
+        code = c.get_last_error()
+        if code:
+            raise c.WinError(code)
+        try:
+            yield
+        finally:
+            if previous.count:
+                checked(adjust(token, False, c.byref(previous), 0, None, None))
+                code = c.get_last_error()
+                if code:
+                    raise c.WinError(code)
+    finally:
+        checked(bind("kernel32", "CloseHandle", w.BOOL, w.HANDLE)(token))

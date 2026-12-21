@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..diagnostics import failure
 from ..i18n import job_title, tr
 from ..services.discovery import SOURCE_NAMES, discover
 from .widgets import bind, label, row
@@ -198,6 +199,7 @@ class Sources(QWidget):
         try:
             self.display(future.result())
         except Exception as error:
+            failure("source scan", error)
             self.table.clear()
             self.rows = []
             self.summary.setText(tr("Tarama başarısız · ") + str(error)[:65])

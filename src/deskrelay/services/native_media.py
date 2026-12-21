@@ -25,6 +25,8 @@ class NativePlayer:
         if self.service == "windows":
             if not matches:
                 raise SessionUnavailable(tr("Medya oturumu kayboldu. Bitiş doğrulanamadı."))
+            if matches[0].reason == "Windows medya bilgisi alınamadı.":
+                raise SessionUnavailable(tr(matches[0].reason))
             if matches[0].reason:
                 raise RuntimeError(tr(matches[0].reason))
         if len(matches) != 1:

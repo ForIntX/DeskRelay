@@ -1,13 +1,13 @@
 """Pin process identities with wait-only handles, including observed descendants."""
 
 import ctypes as c
+import weakref
 from ctypes import wintypes as w
 from functools import lru_cache
-import weakref
 
 import psutil
 
-from ..diagnostics import log, failure
+from ..diagnostics import failure, log
 from ..i18n import tr
 from .win32 import bind, checked
 
@@ -81,7 +81,6 @@ def release(handles):
 
 class ProcessTree:
     def __init__(self, pid, started=None):
-        self.root = pid
         self.handles = {}
         self.close = weakref.finalize(self, release, self.handles)
         self.done = False

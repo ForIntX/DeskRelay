@@ -99,12 +99,52 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual(run.call_count, 3)
         with (
             patch.object(win32, "bind") as bind,
+            patch.object(win32, "sleep_permission"),
             patch.object(win32, "checked", side_effect=PermissionError(5, "denied")),
         ):
             for action in ("lock", "sleep"):
                 with self.assertRaisesRegex(RuntimeError, "denied"):
                     Windows().power(action)
             bind.return_value.assert_called_with(False, False, False)
+
+    def test_missing_sleep_right_never_calls_or_retries_suspend(self):
+        with (
+            patch.object(win32, "bind") as bind,
+            patch.object(
+                win32, "sleep_permission", side_effect=PermissionError(1300, "not assigned")
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "1300"):
+                Windows().power("sleep")
+            bind.return_value.assert_not_called()
+
+    def test_sleep_right_is_restored_on_api_error(self):
+        functions = {
+            name: Mock(return_value=True)
+            for name in (
+                "GetCurrentProcess",
+                "OpenProcessToken",
+                "CloseHandle",
+                "LookupPrivilegeValueW",
+                "AdjustTokenPrivileges",
+            )
+        }
+
+        def adjust(token, disabled, new, size, old, length):
+            if old:
+                old._obj.count = 1
+            return True
+
+        functions["AdjustTokenPrivileges"].side_effect = adjust
+        with (
+            patch.object(win32, "bind", side_effect=lambda lib, name, *args: functions[name]),
+            patch.object(win32.c, "get_last_error", return_value=0, create=True),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "fixture"):
+                with win32.sleep_permission():
+                    raise RuntimeError("fixture")
+        self.assertEqual(functions["AdjustTokenPrivileges"].call_count, 2)
+        functions["CloseHandle"].assert_called_once()
 
     def test_diagnostics_rotate_without_sensitive_text(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,6 +203,7 @@ sys.stdin.readline()
 
     def test_restore_real_desktop_executable(self):
         import time
+
         from deskrelay.core.store import Store
 
         compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"

@@ -84,6 +84,19 @@ class Widgets(unittest.TestCase):
             w.home.verify_launch(apps)
             self.assertIn("Editor", w.home.tip.text())
 
+    def test_notification_fallback_and_log_folder(self):
+        from unittest.mock import patch
+        from deskrelay import diagnostics
+
+        w = self.window
+        with patch.object(w, "tray") as tray, patch("deskrelay.ui.window.sys.platform", "win32"):
+            tray.showMessage.side_effect = OSError("unavailable")
+            w.alert("message")
+            self.assertEqual(w.monitor.progress.text(), "message")
+        with patch("deskrelay.ui.window.QDesktopServices.openUrl", return_value=True) as opened:
+            w.open_logs()
+            self.assertEqual(Path(opened.call_args.args[0].toLocalFile()), diagnostics.folder())
+
     def test_hidden_timer_fires_once_without_power(self):
         from unittest.mock import patch
         from PySide6.QtTest import QTest
