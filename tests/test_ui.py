@@ -62,6 +62,53 @@ class Widgets(unittest.TestCase):
             finally:
                 db.db.close()
 
+    def test_startup_restore_uses_previous_only_once(self):
+        from unittest.mock import patch
+
+        apps = [{"id": "editor", "name": "Editor"}]
+        self.db.begin("old")
+        self.db.capture(apps)
+        self.db.save(restore=True, excluded=["browser"])
+        self.assertTrue(self.db.begin("new"))
+        self.desktop.restore.return_value = (1, [])
+        with patch("deskrelay.ui.window.QTimer.singleShot") as schedule:
+            w = Window(self.db, self.desktop, login=True)
+            self.addCleanup(w.deleteLater)
+            callbacks = [call.args[-1] for call in schedule.call_args_list if call.args[0] == 2000]
+            self.assertEqual(len(callbacks), 1)
+            callbacks[0]()
+            self.desktop.restore.assert_called_once_with(apps, {"browser"})
+            self.assertFalse(self.db.begin("new"))
+            self.assertEqual(self.db.get("previous")["apps"], apps)
+            self.desktop.scan.return_value = []
+            w.home.verify_launch(apps)
+            self.assertIn("Editor", w.home.tip.text())
+
+    def test_hidden_timer_fires_once_without_power(self):
+        from unittest.mock import patch
+        from PySide6.QtTest import QTest
+        from deskrelay.services.discovery import Entry
+
+        w = self.window
+        m = w.monitor
+        w.goto(1)
+        m.delay.setValue(0)
+        m.sources.display([Entry((1, 1), "demo", "1", "Çalışıyor", (1, 1))])
+        m.sources.table.topLevelItem(0).setSelected(True)
+        with patch.object(w, "alert"), patch("deskrelay.ui.monitor.ExistingProcess") as process:
+            process.return_value.poll.side_effect = [None, 1]
+            m.arm()
+            w.hide()
+            m.pulse.setInterval(20)
+            for _ in range(100):
+                QTest.qWait(20)
+                if m.timer is None:
+                    break
+            self.assertIsNone(m.timer)
+            self.assertEqual(len(self.db.history()), 1)
+            self.assertEqual(self.db.history()[0][2], "Deneme tamamlandı")
+            self.desktop.power.assert_not_called()
+
     def test_preview(self):
         monitor = self.window.monitor
         monitor.sources.tabs.setCurrentIndex(monitor.sources.tabs.count() - 1)

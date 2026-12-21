@@ -160,3 +160,51 @@ sys.stdin.readline()
             finally:
                 child.stdin.close()
                 child.wait(timeout=10)
+
+    def test_restore_real_desktop_executable(self):
+        import time
+        from deskrelay.core.store import Store
+
+        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        if not compiler.exists():
+            self.skipTest("The test fixture needs the Windows .NET Framework compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Workspace Fixture.exe"
+            subprocess.run(
+                [
+                    str(compiler),
+                    "/nologo",
+                    "/target:winexe",
+                    "/reference:System.Windows.Forms.dll",
+                    f"/out:{path}",
+                    str(Path(__file__).with_name("window_fixture.cs")),
+                ],
+                check=True,
+            )
+            desktop = Windows()
+            db = Store(Path(tmp))
+            try:
+                db.begin("session-a")
+                db.capture([desktop.manual(path)])
+                db.begin("session-b")
+                apps = db.get("previous")["apps"]
+                self.assertEqual(desktop.restore(apps, []), (1, []))
+                until = time.monotonic() + 12
+                while time.monotonic() < until:
+                    if any(row["id"].casefold() == str(path).casefold() for row in desktop.scan()):
+                        break
+                    time.sleep(0.1)
+                else:
+                    self.fail("Saved fixture did not reopen")
+                self.assertEqual(desktop.restore(apps, []), (0, []))
+            finally:
+                db.db.close()
+                # The OS holds the executable open until the form exits.
+                until = time.monotonic() + 10
+                while path.exists():
+                    try:
+                        path.unlink()
+                    except PermissionError:
+                        if time.monotonic() > until:
+                            raise
+                        time.sleep(0.2)

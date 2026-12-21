@@ -17,7 +17,7 @@ import psutil
 
 from ..diagnostics import log
 from ..i18n import tr
-from .environment import external_env
+from .environment import external_env, external_program
 from .process_labels import process_label
 
 DELAY = 120
@@ -146,15 +146,16 @@ class JobCommand:
     def __init__(self, args, directory):
         self.output = tempfile.TemporaryFile()
         try:
-            self.process = subprocess.Popen(
-                args,
-                cwd=Path(directory).expanduser(),
-                stdin=subprocess.DEVNULL,
-                stdout=self.output,
-                stderr=subprocess.STDOUT,
-                start_new_session=os.name != "nt",
-                env=external_env(),
-            )
+            with external_program():
+                self.process = subprocess.Popen(
+                    args,
+                    cwd=Path(directory).expanduser(),
+                    stdin=subprocess.DEVNULL,
+                    stdout=self.output,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=os.name != "nt",
+                    env=external_env(),
+                )
         except (OSError, ValueError):
             self.output.close()
             raise

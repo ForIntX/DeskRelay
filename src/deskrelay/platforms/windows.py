@@ -6,7 +6,7 @@ from collections import Counter
 from ctypes import wintypes
 from pathlib import Path
 
-from ..core.environment import external_env
+from ..core.environment import external_env, external_program
 from ..diagnostics import failure, log
 from ..i18n import tr
 from . import Desktop, startup_args, win32
@@ -83,7 +83,8 @@ class Windows(Desktop):
             app = key[6:]
             if not re.fullmatch(r"[\w.-]+![\w.-]+", app):
                 raise ValueError("Invalid application identity")
-            os.startfile("shell:AppsFolder\\" + app)
+            with external_program():
+                os.startfile("shell:AppsFolder\\" + app)
             return
         path = Path(key)
         if (
@@ -93,7 +94,8 @@ class Windows(Desktop):
             or path.name.lower() in SYSTEM
         ):
             raise ValueError("Unavailable executable")
-        subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
+        with external_program():
+            subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
 
     def power(self, action):
         try:
