@@ -30,9 +30,17 @@ def snapshot(session, metadata):
     if -0.1 <= position < 0:
         position = 0
     rate = info.playback_rate
-    playback = sample(
+    track = (app, title, metadata.artist, metadata.album_title, metadata.track_number)
+    if status == "Stopped" and duration == 0 and position >= 0:
+        # Preserve the reported position. Only a bound watcher with a known
+        # duration can validate this terminal frame.
+        duration = None
+        build = Playback
+    else:
+        build = sample
+    playback = build(
         status,
-        (app, title, metadata.artist, metadata.album_title, metadata.track_number),
+        track,
         title,
         position,
         duration,
@@ -42,7 +50,7 @@ def snapshot(session, metadata):
     updated = getattr(timeline, "last_updated_time", None)
     if isinstance(updated, datetime):
         playback = replace(playback, updated=updated.timestamp())
-    log.info(
+    log.debug(
         "media state=%s position=%.3f duration=%.3f rate=%.2f repeat=%s",
         status,
         position,
@@ -50,7 +58,7 @@ def snapshot(session, metadata):
         playback.rate,
         playback.repeat,
     )
-    return NativePlayer("windows", app, app), playback
+    return NativePlayer("windows", app, app, playback.track), playback
 
 
 def unavailable(app, reason):
@@ -60,26 +68,16 @@ def unavailable(app, reason):
 
 
 async def collect(manager):
-    grouped = Counter()
-    sessions = []
+    # Session order can change between polls. Only a unique media identity
+    # within the application can be followed without binding to a list index.
+    snapshots = []
     for session in manager.get_sessions():
         try:
             app = session.source_app_user_model_id
-            if app:
-                grouped[app] += 1
-                sessions.append((app, session))
         except (OSError, RuntimeError) as error:
             failure("media identity", error)
-    result = []
-    for app, session in sessions:
-        if grouped[app] != 1:
-            if grouped[app] > 1:
-                result.append(
-                    unavailable(
-                        app, "Aynı uygulamada birden çok medya oturumu var. Tek bir oturum bırakın."
-                    )
-                )
-                grouped[app] = 0
+            continue
+        if not app:
             continue
         try:
             item = snapshot(session, await session.try_get_media_properties_async())
@@ -87,7 +85,17 @@ async def collect(manager):
             failure("media snapshot", error)
             item = unavailable(app, "Windows medya bilgisi alınamadı.")
         if item:
-            result.append(item)
+            snapshots.append(item)
+    counts = Counter((player.owner, frame.track) for player, frame in snapshots)
+    result = []
+    for player, frame in snapshots:
+        key = player.owner, frame.track
+        if counts[key] > 1:
+            reason = "Bu oynatıcıdaki aynı başlıklı oturumlar ayırt edilemiyor."
+            result.append((player, replace(frame, reason=reason)))
+            counts[key] = 0
+        elif counts[key]:
+            result.append((player, frame))
     return result
 
 

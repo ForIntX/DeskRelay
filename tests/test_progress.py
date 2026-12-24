@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+
 from deskrelay.i18n import language, set_language
 from deskrelay.services.progress import duration, media_progress
 

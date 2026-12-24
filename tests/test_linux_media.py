@@ -1,10 +1,10 @@
 import json
 import unittest
 from unittest.mock import patch
+
+from deskrelay.platforms.linux_media import browser_hints
 from deskrelay.services.discovery import discover
 from deskrelay.services.media import MediaPlayer, Playback
-from deskrelay.platforms.linux_media import browser_hints
-
 
 WINDOW = "0x04600 0 google-chrome.Google-chrome host (2) Bir şarkı - YouTube - Google Chrome"
 STREAM = json.dumps(
@@ -20,10 +20,10 @@ STREAM = json.dumps(
 
 @patch("deskrelay.services.discovery.sys.platform", "linux")
 class LinuxMedia(unittest.TestCase):
-    @patch("deskrelay.services.discovery.partial_downloads", lambda: [])
-    @patch("deskrelay.services.discovery.read_process_entries", lambda: [])
-    @patch("deskrelay.services.discovery.read_codex_entries", lambda: [])
-    @patch("deskrelay.services.discovery.read_media_entries", lambda: [])
+    @patch("deskrelay.services.discovery.partial_downloads", list)
+    @patch("deskrelay.services.discovery.read_process_entries", list)
+    @patch("deskrelay.services.discovery.read_codex_entries", list)
+    @patch("deskrelay.services.discovery.read_media_entries", list)
     @patch("deskrelay.platforms.linux_media.read", side_effect=[WINDOW, "", WINDOW, ""])
     def test_youtube_window_in_both_lists(self, read):
         for kind in ("media", "all"):
@@ -56,3 +56,24 @@ class LinuxMedia(unittest.TestCase):
     )
     def test_unrelated_window(self, read):
         self.assertEqual(list(browser_hints([])), [])
+
+    def test_youtube_video_identity_without_object_path(self):
+        def frame(url):
+            return Playback.from_properties(
+                {
+                    "PlaybackStatus": "Playing",
+                    "Position": 500000,
+                    "Metadata": {
+                        "xesam:url": url,
+                        "xesam:title": "Demo",
+                        "mpris:length": 10000000,
+                    },
+                }
+            )
+
+        first = frame("https://www.youtube.com/watch?v=abcdefghijk&token=secret")
+        self.assertTrue(first.can_watch)
+        self.assertEqual(first.track, frame("https://youtu.be/abcdefghijk?t=2").track)
+        self.assertNotIn("secret", repr(first))
+        self.assertFalse(frame("https://www.youtube.com.invalid/watch?v=abcdefghijk").can_watch)
+        self.assertFalse(frame("").can_watch)

@@ -1,7 +1,8 @@
 import unittest
-from tempfile import TemporaryDirectory
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
+
 from deskrelay.core.store import Store
 from deskrelay.platforms import Desktop
 

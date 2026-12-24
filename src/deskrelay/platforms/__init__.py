@@ -42,7 +42,7 @@ def startup_args():
 
 class Desktop:
     unavailable = ""
-    actions = ("notify", "lock", "sleep", "shutdown")
+    actions = ("notify", "lock", "sleep", "shutdown", "restart")
 
     def session(self):
         return f"{int(psutil.boot_time())}-{os.getenv('XDG_SESSION_ID', '')}"
@@ -56,10 +56,15 @@ class Desktop:
         return {"id": str(path), "name": path.stem}
 
     def restore(self, apps, excluded):
-        normalize = str.casefold if platform.system() == "Windows" else str
+        windows = platform.system() == "Windows"
+
+        def normalize(value):
+            return value.strip('"').casefold() if windows else value
+
         excluded = {normalize(key) for key in excluded}
         live = {} if self.unavailable else {normalize(app["id"]): app for app in self.scan()}
         failures = []
+        self.restore_errors = {}
         count = 0
         for app in apps:
             key = normalize(app["id"])
@@ -81,5 +86,10 @@ class Desktop:
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 failure("restore launch", error)
                 failures.append(app["name"])
+                self.restore_errors[app["name"]] = tr(
+                    "Erişim reddedildi"
+                    if isinstance(error, PermissionError)
+                    else "Dosya bulunamadı veya açılamıyor"
+                )
         log.info("restore submitted=%d failed=%d", count, len(failures))
         return count, failures

@@ -1,4 +1,6 @@
+import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QLocale, QSize, Qt, QTimer
@@ -13,10 +15,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import memory
 from ..diagnostics import failure, log
 from ..i18n import language, tr
+from ..platforms.windows import Windows
+from .memory import MemoryDialog
 from .style import Sky
 from .widgets import ComboBox, bind, button, card, label, row
+
+_scan_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="workspace")
 
 
 class SessionPage(QWidget):
@@ -38,7 +45,8 @@ class SessionPage(QWidget):
         box.setContentsMargins(0, 12, 0, 12)
         self.date = label("", "accent")
         box.addWidget(self.date)
-        box.addWidget(label("Kaldığım yer", "title"))
+        self.memory = button("AI hafızası", self.open_memory)
+        row(box, label("Kaldığım yer", "title"), None, self.memory)
         box.addWidget(label("Notların bu cihazda otomatik kaydedilir."))
         layout.addWidget(hero)
         notes = QHBoxLayout()
@@ -70,7 +78,8 @@ class SessionPage(QWidget):
         self.stamp = label("")
         self.add = button("Uygulama ekle", self.add_app)
         self.remove = button("Kaldır", self.remove_app)
-        row(layout, self.mode, self.stamp, None, self.add, self.remove)
+        self.folder = button("Klasör ekle", self.add_folder)
+        row(layout, self.mode, self.stamp, None, self.folder, self.add, self.remove)
         self.list = QListWidget()
         self.list.setIconSize(QSize(23, 23))
         self.list.itemChanged.connect(self.select)
@@ -83,6 +92,7 @@ class SessionPage(QWidget):
         row(layout, self.pin, None, self.restore)
         self.mode.currentIndexChanged.connect(self.render)
         self.render()
+        self.scan_future = None
         self.poll()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -106,7 +116,31 @@ class SessionPage(QWidget):
             self.mode.setCurrentIndex(self.mode.findData(selected))
         self.mode.blockSignals(False)
 
+    def open_memory(self):
+        dialog = MemoryDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+        self.refresh_memory()
+
+    def refresh_memory(self):
+        try:
+            rows = memory.records(self.db, limit=1)
+            if rows:
+                latest = rows[0]
+                title = latest["name"] or Path(latest["project"]).name
+                short = title if len(title) <= 22 else title[:21] + "…"
+                self.memory.setText(tr("AI hafızası") + "  ·  " + short.replace("&", "&&"))
+                self.memory.setToolTip(latest["saved"])
+            else:
+                self.memory.setText(tr("AI hafızası"))
+                self.memory.setToolTip("")
+        except (sqlite3.Error, ValueError, TypeError) as error:
+            failure("load project context", error)
+            self.memory.setText(tr("AI hafızası"))
+            self.memory.setToolTip(tr("AI kayıtları okunamadı."))
+
     def update_date(self):
+        self.refresh_memory()
         locale = QLocale("en_US" if language() == "en" else "tr_TR")
         self.date.setText(locale.toString(QDate.currentDate(), "d MMMM yyyy   /   dddd"))
 
@@ -121,8 +155,20 @@ class SessionPage(QWidget):
         self.update_date()
         if self.desktop.unavailable:
             return
+        if isinstance(self.desktop, Windows):
+            if self.scan_future is None:
+                self.scan_future = _scan_pool.submit(self.desktop.scan)
+                QTimer.singleShot(100, self, self.collect_scan)
+            return
+        self.collect_scan()
+
+    def collect_scan(self):
+        if self.scan_future and not self.scan_future.done():
+            QTimer.singleShot(100, self, self.collect_scan)
+            return
+        task, self.scan_future = self.scan_future, None
         try:
-            live = self.desktop.scan()
+            live = task.result() if task else self.desktop.scan()
             current = self.db.get("current")
             if (
                 live
@@ -148,6 +194,7 @@ class SessionPage(QWidget):
     def render(self):
         self.snap = self.snapshot()
         manual = self.mode.currentData() == "manual"
+        self.folder.setVisible(manual and isinstance(self.desktop, Windows))
         self.add.setVisible(manual)
         self.remove.setVisible(manual)
         self.pin.setVisible(self.mode.currentData() == "current" and not self.desktop.unavailable)
@@ -198,6 +245,17 @@ class SessionPage(QWidget):
         self.db.save(excluded=sorted(self.excluded))
         self.count()
 
+    def add_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Klasör seç"))
+        if not folder:
+            return
+        path = Path(folder)
+        key = "folder:" + str(path)
+        if not any(a["id"].casefold() == key.casefold() for a in self.manual):
+            self.manual.append({"id": key, "name": path.name or str(path)})
+            self.db.save(manual=self.manual)
+            self.render()
+
     def add_app(self):
         directory, pattern = {"win32": ("", "*.exe"), "darwin": ("/Applications", "*.app")}.get(
             sys.platform, ("/usr/share/applications", "*.desktop")
@@ -243,11 +301,21 @@ class SessionPage(QWidget):
             n, failed = self.desktop.restore(chosen, self.excluded)
             if n and sys.platform == "win32":
                 pending = [
-                    a for a in chosen if a["id"] not in self.excluded and a["name"] not in failed
+                    a
+                    for a in chosen
+                    if a["id"] not in self.excluded
+                    and a["name"] not in failed
+                    and not a["id"].startswith("folder:")
                 ]
                 QTimer.singleShot(8000, self, lambda: self.verify_launch(pending))
             self.tip.setText(
-                tr("Açılamadı · ") + ", ".join(failed)
+                tr("Açılamadı · ")
+                + ", ".join(
+                    f"{a} ({self.desktop.restore_errors[a]})"
+                    if isinstance(self.desktop, Windows)
+                    else a
+                    for a in failed
+                )
                 if failed
                 else tr("Açılış istendi · {count}", count=n)
                 if n and sys.platform == "win32"

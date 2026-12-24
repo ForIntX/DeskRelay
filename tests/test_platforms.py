@@ -63,6 +63,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_guarded_shutdown(self):
         from unittest.mock import Mock
+
         from deskrelay.services.actions import finish
 
         store, desktop = Mock(), Mock(unavailable="")
@@ -73,6 +74,6 @@ class PlatformTests(unittest.TestCase):
         with self.assertRaises(OSError):
             finish(store, desktop, "test", "shutdown", False)
         desktop.power.assert_not_called()
-        store.get.return_value = True
+        store.get.side_effect = lambda key, default=None: key == "pinned"
         finish(store, desktop, "test", "shutdown", False)
         desktop.power.assert_called_once_with("shutdown")

@@ -30,3 +30,4 @@ settings.json
 
 .ruff_cache/
 *.spec
+test-report.xml

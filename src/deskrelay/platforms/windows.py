@@ -33,7 +33,10 @@ SYSTEM = {
 
 
 class Windows(Desktop):
-    commands = {"shutdown": ["shutdown.exe", "/s", "/t", "0"]}
+    commands = {
+        "shutdown": ["shutdown.exe", "/s", "/t", "0"],
+        "restart": ["shutdown.exe", "/r", "/t", "0"],
+    }
     registry = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
     def session(self):
@@ -87,7 +90,14 @@ class Windows(Desktop):
             with external_program():
                 os.startfile("shell:AppsFolder\\" + app)
             return
-        path = Path(key)
+        if key.startswith("folder:"):
+            path = Path(key[7:])
+            if not path.is_absolute() or not path.is_dir():
+                raise FileNotFoundError(tr("Klasör bulunamadı"))
+            with external_program():
+                os.startfile(str(path))
+            return
+        path = Path(key[1:-1] if key.startswith('"') and key.endswith('"') else key)
         if (
             not path.is_absolute()
             or path.suffix.lower() != ".exe"
@@ -96,13 +106,18 @@ class Windows(Desktop):
         ):
             raise ValueError("Unavailable executable")
         with external_program():
-            process = subprocess.Popen([str(path)], cwd=path.parent, env=external_env())
+            args = [str(path)]
+            if path.name.lower() in {"explorer.exe", "code.exe", "code - insiders.exe"}:
+                args.extend(
+                    str(Path(f)) for f in folders if Path(f).is_absolute() and Path(f).is_dir()
+                )
+            process = subprocess.Popen(args, cwd=path.parent, env=external_env())
         # Keep the Windows process handle alive until the launched app exits.
         threading.Thread(target=process.wait, daemon=True).start()
 
     def power(self, action):
         try:
-            if action == "shutdown":
+            if action in ("shutdown", "restart"):
                 cmd = self.commands[action].copy()
                 if os.name == "nt":
                     cmd[0] = str(Path(os.environ["SystemRoot"]) / "System32" / "shutdown.exe")
@@ -114,7 +129,7 @@ class Windows(Desktop):
                     env=external_env(),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
-                log.info("shutdown accepted returncode=%s", result.returncode)
+                log.info("%s accepted returncode=%s", action, result.returncode)
             elif action == "lock":
                 win32.checked(win32.bind("user32", "LockWorkStation", wintypes.BOOL)())
             elif action == "sleep":

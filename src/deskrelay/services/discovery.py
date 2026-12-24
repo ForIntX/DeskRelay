@@ -6,12 +6,14 @@ from pathlib import Path
 
 from ..core.jobs import read_codex_entries, read_process_entries
 from ..diagnostics import failure
-from ..platforms.linux_media import browser_hints
+from ..platforms.linux_media import browser, browser_hints
+from .browser import entries as browser_entries
 from .downloads import partial_downloads
 from .media import read_media_entries
 from .native_media import entries as native_entries
 
 SOURCE_NAMES = {
+    "context": "AI kaydını doğrula",
     "download": "İndirme",
     "process": "İşlem",
     "codex": "Codex",
@@ -29,6 +31,7 @@ class Entry:
     args: tuple | None
     tooltip: str = ""
     source: str = "process"
+    browser_media: bool = False
 
     @property
     def identity(self):
@@ -93,8 +96,39 @@ def discover(source, *, quicktime=False):
             title = f"{label} · {name}" if label else name
             rows.append(Entry(key, title, str(pid), "Çalışıyor", key))
     elif source == "media":
+        for player, frame in browser_entries():
+            rows.append(
+                Entry(
+                    (player.owner, frame.track, frame.index),
+                    frame.title,
+                    player.label,
+                    "Oynatılıyor"
+                    if frame.status == "Playing"
+                    else "Duraklatıldı"
+                    if frame.status == "Paused"
+                    else "Yükleniyor",
+                    (player, frame),
+                    source="media",
+                    browser_media=True,
+                )
+            )
         if sys.platform == "win32":
-            entries = native_entries("windows")
+            try:
+                entries = native_entries("windows")
+            except (RuntimeError, ImportError, OSError) as error:
+                failure("Windows media unavailable", error)
+                rows.append(
+                    Entry(
+                        (),
+                        "Medya oturumları",
+                        "Windows",
+                        "Erişilemiyor",
+                        None,
+                        "Windows medya bilgisi alınamadı.",
+                        "media",
+                    )
+                )
+                entries = []
         elif sys.platform == "darwin":
             entries = native_entries("quicktime") if quicktime else []
         else:
@@ -107,13 +141,22 @@ def discover(source, *, quicktime=False):
                         (), "Medya oturumları", "MPRIS", "Erişilemiyor", None, str(error), "media"
                     )
                 )
+        connected = {r.args[1].track for r in rows if r.args}
         for player, sample in entries:
+            # Equal titles across unrelated tabs are not proof of identity.
+            embedded_id = sample.youtube_id
+            if embedded_id in connected:
+                continue
             key = (player.owner, sample.track, sample.duration)
+            app = browser(player.owner if player.service == "windows" else player.service)
+            detail = player.label if hasattr(player, "label") else player.service.split(".")[3]
+            if embedded_id:
+                detail = "YouTube · " + (app or detail)
             rows.append(
                 Entry(
                     key,
                     sample.title or player.service,
-                    player.label if hasattr(player, "label") else player.service.split(".")[3],
+                    detail,
                     "Erişilemiyor"
                     if sample.reason
                     else "Oynatılıyor"
@@ -124,20 +167,21 @@ def discover(source, *, quicktime=False):
                     if sample.can_watch
                     else sample.reason
                     or (
-                        "Tekrar modu açık."
+                        "Bitişi izlemek için oynatıcıda döngüyü kapat."
                         if sample.repeat
                         else "Oynatıcı parça kimliği, süre veya konum bilgisini eksiksiz bildirmiyor."
                     ),
                     source="media",
+                    browser_media=bool(app or embedded_id),
                 )
             )
         if sys.platform == "linux":
-            for key, title, browser, status in browser_hints(p.service for p, _ in entries):
+            for key, title, name, status in browser_hints(p.service for p, _ in entries):
                 rows.append(
                     Entry(
                         key,
                         title,
-                        browser,
+                        name,
                         status,
                         None,
                         "Tarayıcı bitiş bilgisini paylaşmıyor. Bu satır yalnızca bilgi amaçlıdır.",

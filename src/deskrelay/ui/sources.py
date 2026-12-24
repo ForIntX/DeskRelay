@@ -55,6 +55,9 @@ class Sources(QWidget):
         self.search.setClearButtonEnabled(True)
         layout.addWidget(self.search)
         self.table = QTreeWidget()
+        self.updating = False
+        self.table.itemSelectionChanged.connect(self.selection_changed)
+        self.table.itemClicked.connect(self.selection_changed)
         self.table.setRootIsDecorated(False)
         self.table.setUniformRowHeights(True)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -108,6 +111,8 @@ class Sources(QWidget):
         self.search.clear()
         self.table.clear()
         self.rows = []
+        self.auto_pick = self.kind == "media" and sys.platform in ("linux", "win32")
+        self.suggested = None
         self.search.setVisible(self.kind in ("all", "process"))
         self.search.setPlaceholderText(
             tr("İş, tür, kaynak veya PID ara")
@@ -204,13 +209,36 @@ class Sources(QWidget):
             self.rows = []
             self.summary.setText(tr("Tarama başarısız · ") + str(error)[:65])
 
+    def selection_changed(self, *args):
+        if not self.updating:
+            self.auto_pick = False
+            self.suggested = None
+
+    def media_selection(self, entries, selected):
+        # Suggest only once. Refreshes must never transfer an existing choice
+        # to a new video, even if its title or browser is the same.
+        playing = [r for r in entries if r.status == "Oynatılıyor"]
+        if self.suggested is not None:
+            if len(playing) != 1 or playing[0].identity != self.suggested or not playing[0].args:
+                selected.discard(self.suggested)
+                self.suggested = None
+        elif self.auto_pick and playing:
+            self.auto_pick = False
+            if len(playing) == 1 and playing[0].browser_media and playing[0].args:
+                self.suggested = playing[0].identity
+                selected.add(self.suggested)
+        return selected
+
     def display(self, entries, force=False):
         if self.rows == entries and entries and not force:
             return
         if force or self.rows != entries:
             selected = {entry.identity for entry in self.selected()}
+            if self.kind == "media":
+                selected = self.media_selection(entries, selected)
             scroll = self.table.verticalScrollBar()
             position = scroll.value()
+            self.updating = True
             self.table.setUpdatesEnabled(False)
             try:
                 self.table.clear()
@@ -245,6 +273,7 @@ class Sources(QWidget):
                             item.setSelected(True)
                 scroll.setValue(position)
             finally:
+                self.updating = False
                 self.table.setUpdatesEnabled(True)
         self.filter_rows()
 
@@ -288,6 +317,10 @@ class Sources(QWidget):
             )
         elif self.kind == "media" and not self.rows and sys.platform == "linux":
             text = tr("Medya bulunamadı. Oynatmayı başlat veya YouTube sekmesini öne getir.")
+        if self.kind == "media" and self.suggested is not None:
+            text = tr("Oynatılan video seçildi. İzlemeyi başlatmadan önce başlığı kontrol et.")
+        elif self.kind == "media" and count > 1 and not self.selected():
+            text = tr("Birden fazla medya bulundu. İzlemek istediğini seç.")
         self.summary.setText(text)
 
     def selected(self):

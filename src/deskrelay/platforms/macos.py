@@ -8,6 +8,7 @@ from . import Desktop, startup_args
 
 class Mac(Desktop):
     commands = {
+        "restart": ["/usr/bin/osascript", "-e", 'tell application "System Events" to restart'],
         "shutdown": ["/usr/bin/osascript", "-e", 'tell application "System Events" to shut down'],
         "sleep": ["/usr/bin/pmset", "sleepnow"],
         "lock": [

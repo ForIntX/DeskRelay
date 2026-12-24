@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from deskrelay.services.downloads import partial_downloads
+
 from deskrelay.services.discovery import discover
+from deskrelay.services.downloads import partial_downloads
 
 
 class Downloads(unittest.TestCase):

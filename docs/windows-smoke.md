@@ -10,7 +10,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m pip install -e ".[build]"
 & $python -m unittest discover -s tests -v
 & $python launch.py --smoke-test
-& $python -m PyInstaller --noconfirm --windowed --name DeskRelay --paths src --collect-all winrt launch.py
+& $python scripts/build.py
 $p = Start-Process .\dist\DeskRelay\DeskRelay.exe -ArgumentList "--smoke-test" -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw "DeskRelay smoke test failed with exit code $($p.ExitCode)" }
 Get-Content "$env:LOCALAPPDATA\DeskRelay\logs\deskrelay.log" -Tail 20
@@ -47,3 +47,12 @@ Record the commit, Windows edition/build, architecture, source or installed buil
 - [ ] With **Test mode** enabled try a failing command such as `powershell.exe -NoProfile -Command "exit 7"`. Expect a failure and no final action. Repeat with a launcher that leaves a child running. Confirm tracking waits for observed descendants. A process that disappears completely between snapshots can be missed. For long pipelines prefer a command that waits for all workers and returns their exit status.
 - [ ] In Chrome, Edge, Firefox and a native player, use a known finite local clip. Check normal playback, 0.5× and 2×, pause, buffering, seeking, looping, track changes, closing the tab, and two simultaneous sessions from one app. Repeat with the browser minimized. An unverified end must never start a countdown. Some browsers report only a pause or remove the session at the end. Those cases cannot establish natural completion.
 - [ ] Select shutdown, lock and sleep **only in Test mode**. Check the skipped-action notification, persistent reminder and test history. In real mode open the review dialog and select **Go back**. Do not confirm. Actual OS lock, sleep, shutdown, permission policy and unsaved-document prompts require a separate, explicitly authorized lab test. A recorded request does not prove a power transition.
+
+## Autonomous AI continuation (Package 7)
+
+- [ ] Confirm Package **7** is shown in the sidebar and all 5 pages open (`My workspace`, `After jobs finish`, `History`, `Settings`, `Autonomy`).
+- [ ] In **Autonomy**, verify Windows Task Scheduler status (`ONLOGON` / optional `S4U` `ONSTART`) and interactive desktop status display cleanly.
+- [ ] Verify `DeskRelay.exe --autonomy status --output status.json` writes a valid JSON report without overwriting an existing file.
+- [ ] Verify `DeskRelay.exe --mcp` responds to JSON-RPC `initialize` and `ping` over stdio.
+- [ ] Verify **Test mode** prevents real power actions and real scheduled continuations, and **Emergency stop** cancels pending runs immediately.
+- [ ] Verify Windows Credential Manager stores notification secrets without writing plaintext tokens to SQLite.

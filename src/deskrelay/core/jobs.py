@@ -143,7 +143,11 @@ class ExistingProcess:
 
 
 class JobCommand:
-    def __init__(self, args, directory):
+    def __init__(self, args, directory, *, run_key=None):
+        env = external_env()
+        self.delegated = bool(run_key)
+        if run_key:
+            env["DESKRELAY_RUN_KEY"] = run_key
         self.output = tempfile.TemporaryFile()
         try:
             with external_program():
@@ -151,10 +155,10 @@ class JobCommand:
                     args,
                     cwd=Path(directory).expanduser(),
                     stdin=subprocess.DEVNULL,
-                    stdout=self.output,
+                    stdout=subprocess.DEVNULL if self.delegated else self.output,
                     stderr=subprocess.STDOUT,
                     start_new_session=os.name != "nt",
-                    env=external_env(),
+                    env=env,
                 )
         except (OSError, ValueError):
             self.output.close()

@@ -17,7 +17,13 @@ def media_progress(sample):
     length, position = sample.duration, sample.position
     if not (isfinite(length) and 0 <= position <= length and length > 0):
         return ""
-    percent = min(99, int(100 * (position / length)))
+    if position == length:
+        return tr(
+            "Duraklatıldı · Bitiş doğrulanmadı."
+            if sample.status == "Paused"
+            else "Bitiş doğrulaması bekleniyor."
+        )
+    percent = int(100 * (position / length))
     if sample.status == "Paused":
         return tr("%{percent} · Duraklatıldı", percent=percent)
     if sample.rate and sample.rate > 0 and isfinite(sample.rate):

@@ -99,6 +99,7 @@ class Linux(Desktop):
     commands = {
         "lock": ["loginctl", "lock-session"],
         "sleep": ["systemctl", "--check-inhibitors=yes", "--no-ask-password", "suspend"],
+        "restart": ["systemctl", "--check-inhibitors=yes", "--no-ask-password", "reboot"],
         "shutdown": ["systemctl", "--check-inhibitors=yes", "--no-ask-password", "poweroff"],
     }
 

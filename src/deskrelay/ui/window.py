@@ -1,10 +1,9 @@
 import sys
 
-from PySide6.QtCore import QLibraryInfo, QTimer, QTranslator, QUrl
+from PySide6.QtCore import QLibraryInfo, Qt, QTimer, QTranslator, QUrl
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -20,8 +19,11 @@ from PySide6.QtWidgets import (
 )
 
 from .. import diagnostics
+from ..build_info import BUILD_ID
 from ..i18n import job_title, language, set_language, tr
+from .autonomy import AutonomyPage
 from .monitor import Monitor
+from .preferences import Guide, Switch, TestNotice
 from .session import SessionPage
 from .style import STYLE, logo
 from .widgets import ComboBox, bind, button, card, label, retranslate, row
@@ -60,15 +62,21 @@ class Window(QMainWindow):
         layout.addWidget(self.stack, 1)
         self.stack.setContentsMargins(24, 22, 30, 25)
         self.home = SessionPage(self)
+        self.options = {}
+        self.notice = TestNotice(self)
         self.monitor = Monitor(self)
         self.history = QTreeWidget()
+        self.history_page_widget = self.history_page()
+        self.settings_page_widget = self.settings()
+        self.autonomy = AutonomyPage(self)
         self.nav = []
         for index, (title, page) in enumerate(
             [
                 ("⌂    Kaldığım yer", self.home),
                 ("◷    İş bitince kapat", self.monitor),
-                ("☷    Geçmiş", self.history_page()),
-                ("⚙    Ayarlar", self.settings()),
+                ("☷    Geçmiş", self.history_page_widget),
+                ("⚙    Ayarlar", self.settings_page_widget),
+                ("⚡    Otonomi", self.autonomy),
             ]
         ):
             b = button(title, lambda i=index: self.goto(i), "nav")
@@ -76,6 +84,8 @@ class Window(QMainWindow):
             side.addWidget(b)
             self.nav.append(b)
             self.stack.addWidget(page)
+        self.guide = Guide(self)
+        side.addWidget(self.guide)
         side.addStretch()
         side.addWidget(self.status)
         side.addSpacing(9)
@@ -100,6 +110,10 @@ class Window(QMainWindow):
             self.tray.show()
             side.addWidget(button("Tepsiye al", self.hide))
         side.addWidget(label("2.0   /   Beta"))
+        self.build_caption = label("Paket")
+        self.build_code = label(BUILD_ID, "accent")
+        self.build_code.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        row(side, self.build_caption, self.build_code, None)
         self.goto(0)
         if login and db.get("restore", False):
             snap = db.get("previous") or {}
@@ -126,8 +140,13 @@ class Window(QMainWindow):
 
     def goto(self, i):
         self.stack.setCurrentIndex(i)
+        self.guide.visit(i)
         for j, b in enumerate(self.nav):
             b.setChecked(i == j)
+        if i == 0:
+            self.home.refresh_memory()
+        if i == 4:
+            self.autonomy.refresh()
         if i == 2:
             self.history.clear()
             for date, name, result in self.db.history():
@@ -164,8 +183,15 @@ class Window(QMainWindow):
     def settings(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(label("Ayarlar", "title"))
-        layout.addSpacing(16)
+        self.replay = button("Tanıtımı tekrar izle", lambda: self.guide.start())
+        row(layout, label("Ayarlar", "title"), None, self.replay)
+        self.welcome = label(
+            "DeskRelay’e hoş geldin. Çalışma alanını geri yükle ve işlerin bittiğinde ne olacağını seç.",
+            "section",
+        )
+        self.welcome.setWordWrap(True)
+        self.welcome.hide()
+        layout.addWidget(self.welcome)
         languages = card(layout)
         self.language = ComboBox()
         bind(self.language, "Dil", "accessibleName")
@@ -175,26 +201,52 @@ class Window(QMainWindow):
         self.language.currentIndexChanged.connect(self.change_language)
         row(languages, label("Dil", "section"), None, self.language)
         box = card(layout)
-        box.addWidget(label("Başlangıç ve pencere davranışı", "section"))
+        box.setSpacing(2)
+        box.addWidget(label("Başlangıç ve pencere davranışı", "accent"))
         for key, title, default in [
             ("auto", "Oturum açıldığında DeskRelay’i başlat", self.desktop.enabled()),
             ("restore", "Otomatik başlangıçta seçili uygulamaları geri yükle", False),
+            ("diagnostics", "Ayrıntılı tanılama günlükleri", False),
             ("tray", "Pencereyi kapatınca sistem tepsisinde çalış", True),
+            ("test_mode", "Deneme moduyla başlat", True),
+            ("test_notice", "Deneme modunda her başlangıçta uyar", True),
         ]:
-            check = bind(QCheckBox(), title)
+            if key == "test_mode":
+                box = card(layout)
+                box.setSpacing(2)
+                box.addWidget(label("Deneme modu", "accent"))
+                note = label(
+                    "Komutlar her zaman çalışır. Deneme modu kapalıyken onayladığın güç eylemi uygulanır."
+                )
+                note.setWordWrap(True)
+                box.addWidget(note)
+            check = self.options[key] = Switch(title)
             check.setChecked(default if key == "auto" else self.db.get(key, default))
             if key == "auto" and isinstance(getattr(self.desktop, "startup_error", None), str):
                 check.setEnabled(False)
                 check.setToolTip(self.desktop.startup_error)
             check.clicked.connect(lambda checked, k=key, w=check: self.option(w, k, checked))
             box.addWidget(check)
-        tip = label(self.desktop.unavailable or "Notlar, oturumlar ve geçmiş bu cihazda saklanır.")
+        # A temporary grant is never restored from the settings database.
+        access = self.options["full_access"] = Switch("AI’a tam erişim · tek izleme")
+        bind(access, "Yeniden başlat → Açılışta çalıştır → Komut bekle ile kullan.", "toolTip")
+        access.toggled.connect(self.monitor.update_action)
+        layout.addWidget(access)
+        default_tip = self.desktop.unavailable or "Notlar, oturumlar ve geçmiş bu cihazda saklanır."
+        tip = label(default_tip)
+        access.toggled.connect(
+            lambda enabled: bind(
+                tip,
+                "Yeniden başlat → Açılışta çalıştır → Komut bekle ile kullan."
+                if enabled
+                else default_tip,
+            )
+        )
         tip.setWordWrap(True)
         layout.addWidget(tip)
         layout.addStretch()
         actions = row(layout, button("DeskRelay’den çık", self.quit_app), None)
-        if sys.platform == "win32":
-            actions.addWidget(button("Günlük klasörünü aç", self.open_logs))
+        actions.addWidget(button("Günlük klasörünü aç", self.open_logs))
         return page
 
     def open_logs(self):
@@ -228,10 +280,22 @@ class Window(QMainWindow):
         self.home.update_date()
         self.home.render()
         self.monitor.translate()
+        self.autonomy.translate()
+        if self.notice.isVisible():
+            self.notice.message.setText(self.monitor.summary.text())
         self.translate_history()
         if self.stack.currentIndex() == 2:
             self.goto(2)
         self.update_tray()
+
+    def save_preference(self, key, value):
+        try:
+            self.db.save(**{key: value})
+        except Exception as error:
+            diagnostics.failure("settings", error)
+            QMessageBox.warning(self, tr("Ayar kaydedilemedi"), str(error))
+            return False
+        return True
 
     def option(self, widget, key, value):
         try:
@@ -239,12 +303,20 @@ class Window(QMainWindow):
                 self.desktop.autostart(value)
             else:
                 self.db.save(**{key: value})
+                if key == "test_mode":
+                    self.monitor.preview.setChecked(value)
+                if key == "test_notice" and not value:
+                    self.notice.close()
+                if key == "diagnostics":
+                    diagnostics.detailed(value)
         except Exception as error:
             diagnostics.failure("settings", error)
             widget.setChecked(not value)
             QMessageBox.warning(self, tr("Ayar kaydedilemedi"), str(error))
 
     def alert(self, message):
+        if self.notice.isVisible() and self.notice.message.text() == message:
+            return
         if self.tray.isVisible() and self.tray.supportsMessages():
             try:
                 self.tray.showMessage("DeskRelay", message)

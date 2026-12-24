@@ -10,6 +10,8 @@ _launch_lock = RLock()
 
 def external_env():
     env = os.environ.copy()
+    # Only the explicitly delegated job should inherit this run's grant.
+    env.pop("DESKRELAY_RUN_KEY", None)
     if getattr(sys, "frozen", False):
         if sys.platform == "win32":
             base = os.path.normcase(os.path.normpath(sys._MEIPASS))

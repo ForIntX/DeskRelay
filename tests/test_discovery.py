@@ -31,7 +31,7 @@ class Discovery(unittest.TestCase):
         return_value=[(23, "ffmpeg", 1, "Medya işleme")],
     )
     @patch("deskrelay.services.discovery.read_codex_entries")
-    @patch("deskrelay.services.discovery.partial_downloads", lambda: [])
+    @patch("deskrelay.services.discovery.partial_downloads", list)
     @patch("deskrelay.services.discovery.browser_hints", lambda services: [])
     def test_all_sources_independent(self, codex, processes, media):
         codex.return_value = [
@@ -45,6 +45,7 @@ class Discovery(unittest.TestCase):
 
     def test_log_cache_reads_only_changes(self):
         import tempfile
+
         from deskrelay.core import jobs
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(jobs, "CODEX_HOME", Path(tmp)):

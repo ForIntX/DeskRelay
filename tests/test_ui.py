@@ -895,3 +895,537 @@ class Widgets(unittest.TestCase):
             m.tick()
             self.desktop.power.assert_called_once_with("shutdown")
             self.assertEqual(len(self.db.history()), 1)
+
+    def test_legacy_browser_opt_in_is_inert(self):
+        self.db.save(browser=True)
+        window = Window(self.db, self.desktop)
+        self.addCleanup(window.deleteLater)
+        self.assertNotIn("browser", window.options)
+        self.assertFalse(hasattr(window, "inbox"))
+        self.assertTrue(self.db.get("browser"))
+        window.monitor.sources.tabs.setCurrentIndex(2)
+        self.assertIn("otomatik" if sys.platform != "darwin" else "video", window.monitor.mode_note.text())
+        window.language.setCurrentIndex(window.language.findData("en"))
+        self.assertIn("automatically" if sys.platform != "darwin" else "video", window.monitor.mode_note.text())
+
+    def test_no_power_on_resume_after_countdown(self):
+        from unittest.mock import patch
+
+        m = self.window.monitor
+        m.sources.tabs.setCurrentIndex(m.sources.tabs.count() - 1)
+        m.cmd.setText("example")
+        m.preview.setChecked(False)
+        m.action.group.buttons()[3].click()
+        m.delay.setValue(1)
+        with (
+            patch.object(self.window, "alert"),
+            patch.object(m, "review", return_value=True),
+            patch(
+                "deskrelay.ui.monitor.JobCommand",
+                type(
+                    "FakeJob",
+                    (),
+                    {
+                        "__init__": lambda self, *args: setattr(self, "output", Mock()),
+                        "poll": lambda self: 0,
+                    },
+                ),
+            ),
+        ):
+            m.arm()
+            self.assertIsNotNone(m.timer.deadline)
+            m.last_wall -= 60
+            m.tick()
+            self.assertIsNone(m.timer)
+            self.desktop.power.assert_not_called()
+
+    def test_edge_seek_then_verified_end_dispatches_once(self):
+        import time
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from deskrelay.services.browser import BrowserPlayer, Channel
+        from deskrelay.services.cycles import Frame
+        from deskrelay.services.discovery import Entry
+
+        m = self.window.monitor
+        self.window.goto(1)
+        m.sources.tabs.setCurrentIndex(2)
+        channel = Channel()
+        player = BrowserPlayer(channel)
+        start = Frame(1, time.monotonic() - 3, channel.id, "video", "playing", 95, 100, 1)
+        channel.frames.append(start)
+        m.sources.display(
+            [Entry(("tab",), "Test", "YouTube", "Oynatılıyor", (player, start), source="media")]
+        )
+        m.sources.table.topLevelItem(0).setSelected(True)
+        m.preview.setChecked(False)
+        m.action.group.buttons()[3].click()
+        m.delay.setValue(0)
+        with patch.object(self.window, "alert"), patch.object(m, "review", return_value=True):
+            m.arm()
+            for seq, (status, pos) in enumerate(
+                [
+                    ("seeking", 90),
+                    ("playing", 90),
+                    ("seeking", 99),
+                    ("playing", 99),
+                    ("playing", 99.5),
+                ],
+                2,
+            ):
+                channel.frames.append(
+                    replace(
+                        start, seq=seq, at=start.at + (seq - 1) * 0.5, event=status, position=pos
+                    )
+                )
+                m.tick()
+                self.desktop.power.assert_not_called()
+            channel.frames.append(
+                replace(start, seq=7, at=start.at + 3, event="ended", position=100)
+            )
+            m.tick()
+            m.tick()
+            self.desktop.power.assert_called_once_with("shutdown")
+            self.assertIsNone(m.timer)
+
+    def test_first_run_tour_navigation_language_and_replay(self):
+        w = self.window
+        w.resize(920, 650)
+        w.guide.offer()
+        self.assertTrue(w.welcome.isVisible())
+        w.language.setCurrentIndex(w.language.findData("en"))
+        self.assertIn("My workspace", w.guide.hint.text())
+        for i in (0, 1, 2):
+            self.assertTrue(w.nav[i].property("guideTarget"))
+            w.nav[i].click()
+            self.app.processEvents()
+            self.assertEqual(w.stack.currentIndex(), i)
+        self.assertEqual(w.guide.exit.text(), "Finish tour")
+        w.guide.exit.click()
+        w.guide.offer()
+        self.assertFalse(w.guide.isVisible())
+        w.goto(3)
+        w.replay.click()
+        self.assertTrue(w.guide.isVisible())
+        w.guide.exit.click()
+        self.assertFalse(w.guide.isVisible())
+        self.desktop.autostart.assert_not_called()
+        self.desktop.power.assert_not_called()
+
+    def test_switch_keyboard_persistence_and_review(self):
+        from unittest.mock import patch
+
+        from PySide6.QtTest import QTest
+
+        w = self.window
+        w.goto(3)
+        switch = w.options["test_mode"]
+        self.assertTrue(switch.isChecked())
+        QTest.keyClick(switch, Qt.Key_Space)
+        self.assertFalse(w.monitor.preview.isChecked())
+        other = Window(self.db, self.desktop)
+        self.addCleanup(other.deleteLater)
+        self.assertFalse(other.monitor.preview.isChecked())
+        self.assertFalse(other.options["test_mode"].isChecked())
+        m = other.monitor
+        m.queue.append(("process", "demo", (3, 1)))
+        m.action.group.buttons()[-1].click()
+        with patch.object(m, "review", return_value=False) as review:
+            m.arm()
+            review.assert_called_once_with(confirm=True)
+        self.assertIsNone(m.timer)
+        self.desktop.power.assert_not_called()
+        QTest.mouseClick(switch, Qt.LeftButton)
+        self.assertTrue(w.monitor.preview.isChecked())
+        self.assertTrue(self.db.get("test_mode"))
+
+    def test_reminder_opt_out_and_restore(self):
+        from unittest.mock import patch
+
+        w = self.window
+        m = w.monitor
+        w.goto(1)
+        with patch("deskrelay.ui.monitor.ExistingProcess") as process:
+            process.return_value.poll.return_value = None
+            for expected in (True, True, False, True):
+                m.queue.append(("process", "demo", (3, 1)))
+                m.items.addItem("demo")
+                m.arm()
+                self.assertTrue(m.dry_run)
+                self.assertFalse(w.options["test_mode"].isEnabled())
+                self.assertEqual(w.notice.isVisible(), expected)
+                if not expected:
+                    self.assertFalse(self.db.get("test_notice"))
+                    w.options["test_notice"].click()
+                elif self.db.get("test_notice") is None:
+                    w.notice.accept()
+                    self.db.save(test_notice=True)
+                else:
+                    w.notice.dismiss.click()
+                    self.assertFalse(w.options["test_notice"].isChecked())
+                m.cancel()
+                self.assertFalse(w.notice.isVisible())
+                self.assertTrue(w.options["test_mode"].isEnabled())
+        self.desktop.power.assert_not_called()
+
+    def test_preference_write_failure_rolls_back(self):
+        from unittest.mock import patch
+
+        w = self.window
+        with (
+            patch.object(self.db, "save", side_effect=OSError()),
+            patch("deskrelay.ui.window.QMessageBox.warning") as warning,
+        ):
+            w.options["test_mode"].click()
+            warning.assert_called_once()
+        self.assertTrue(w.monitor.preview.isChecked())
+        self.assertTrue(w.options["test_mode"].isChecked())
+
+    @unittest.skipUnless(sys.platform in ("linux", "win32"), "desktop link player")
+    def test_optional_single_video_link(self):
+        from unittest.mock import patch
+
+        from deskrelay.services.browser import BrowserPlayer
+        from deskrelay.services.discovery import Entry
+
+        w = self.window
+        m = w.monitor
+        w.goto(1)
+        self.assertFalse(m.link_button.isVisible())
+        m.sources.tabs.setCurrentIndex(2)
+        self.assertTrue(m.link_button.isVisible())
+        with (
+            patch(
+                "deskrelay.ui.monitor.QInputDialog.getText",
+                return_value=("https://youtu.be/abcdefghijk", True),
+            ),
+            patch("deskrelay.ui.monitor.QDesktopServices.openUrl", return_value=True) as launch,
+        ):
+            m.link_button.click()
+            self.addCleanup(m.link_player.close)
+            self.assertEqual(launch.call_args.args[0].host(), "127.0.0.1")
+        self.assertFalse(m.link_player.channel.closed)
+        m.link_player.observe(
+            dict(seq=1, position=1, duration=12, rate=1, event="playing", track="abcdefghijk")
+        )
+        player = BrowserPlayer(m.link_player.channel)
+        frame = player.channel.read()[0]
+        m.sources.display(
+            [
+                Entry(
+                    ("link",),
+                    frame.title,
+                    player.label,
+                    "Oynatılıyor",
+                    (player, frame),
+                    source="media",
+                )
+            ]
+        )
+        m.sources.table.topLevelItem(0).setSelected(True)
+        self.assertIsNone(m.timer)
+        self.desktop.power.assert_not_called()
+
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "native browser integration")
+    def test_single_browser_preselected_without_start_or_retarget(self):
+        from unittest.mock import patch
+
+        from deskrelay.services.discovery import discover
+        from deskrelay.services.native_media import NativePlayer, sample
+
+        m = self.window.monitor
+        self.window.goto(1)
+        s = m.sources
+        s.tabs.setCurrentIndex(2)
+        player = NativePlayer("windows", "msedge.exe", "Edge")
+        frame = sample("Playing", ("edge", "a"), "First", 1, 20, 1, False)
+        with (
+            patch("deskrelay.services.discovery.sys.platform", "win32"),
+            patch(
+                "deskrelay.services.discovery.native_entries",
+                return_value=[(player, frame)],
+            ),
+        ):
+            rows = discover("media")
+        s.display(rows)
+        self.assertEqual(s.selected(), rows)
+        self.assertIsNone(m.timer)
+        self.assertEqual(m.queue, [])
+        m.add()
+        self.assertEqual(m.queue[0][1], "First")
+        from dataclasses import replace
+
+        second = replace(rows[0], key=("edge", "b"), name="Second")
+        s.display([second])
+        self.assertFalse(s.selected())
+        self.assertEqual(m.queue[0][1], "First")
+        self.desktop.power.assert_not_called()
+
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "native browser integration")
+    def test_browser_choices_survive_refresh_and_require_a_choice_when_multiple(self):
+        from deskrelay.services.discovery import Entry
+        from deskrelay.services.native_media import NativePlayer, sample
+
+        s = self.window.monitor.sources
+        s.tabs.setCurrentIndex(2)
+
+        def video(name):
+            player = NativePlayer("windows", "chrome.exe", "Chrome")
+            frame = sample("Playing", (name,), name, 1, 10, 1, False)
+            return Entry(
+                (name,),
+                name,
+                "Chrome",
+                "Oynatılıyor",
+                (player, frame),
+                source="media",
+                browser_media=True,
+            )
+
+        a, b = video("a"), video("b")
+        s.display([a])
+        self.assertEqual(s.selected(), [a])
+        s.display([a, b])
+        self.assertEqual(s.selected(), [])
+        s.table.topLevelItem(1).setSelected(True)
+        s.display([b, a])
+        self.assertEqual(s.selected(), [b])
+        s.display([a])
+        self.assertEqual(s.selected(), [])
+        s.tabs.setCurrentIndex(0)
+        s.display([a])
+        self.assertEqual(s.selected(), [])
+
+    def test_unverified_video_confirmation_and_retry(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from deskrelay.services.discovery import Entry
+        from deskrelay.services.native_media import sample
+
+        m = self.window.monitor
+        self.window.goto(1)
+        m.sources.tabs.setCurrentIndex(2)
+        m.delay.setValue(10)
+        with patch.object(self.window, "alert"):
+            for service, decision in (
+                ("windows", "cancel"),
+                ("org.mpris.MediaPlayer2.chromium", "reject"),
+                ("windows", "accept"),
+            ):
+                player = Mock(service=service, owner="msedge.exe")
+                first = sample("Playing", ("id",), "Video", 19, 19.021, 1, False)
+                end = replace(first, status="Stopped", position=0, duration=None, track=())
+                if service == "windows":
+                    end = replace(first, track=("next",), position=0)
+                player.playback.side_effect = [first, end]
+                entry = Entry(("id",), "Video", "Browser", "Oynatılıyor",
+                              (player, first), source="media", browser_media=True)
+                m.sources.display([entry])
+                m.sources.table.topLevelItem(0).setSelected(True)
+                m.arm()
+                job = m.jobs[0]
+                for _ in range(3):
+                    if m.end_dialog:
+                        break
+                    if job.pending:
+                        from concurrent.futures import wait
+                        wait([job.pending], timeout=2)
+                    m.tick()
+                box = m.end_dialog
+                self.assertIsNotNone(box)
+                self.assertEqual(box.buttonRole(box.defaultButton()), QMessageBox.RejectRole)
+                m.tick()
+                self.assertIs(m.end_dialog, box)
+                self.assertIsNone(m.timer.deadline)
+                if decision == "accept":
+                    next(b for b in box.buttons() if box.buttonRole(b) == QMessageBox.AcceptRole).click()
+                    m.tick()
+                    deadline = m.timer.deadline
+                    self.assertIsNotNone(deadline)
+                    m.tick()
+                    self.assertEqual(m.timer.deadline, deadline)
+                    m.cancel()
+                elif decision == "cancel":
+                    m.cancel()
+                else:
+                    box.reject()
+                self.assertIsNone(m.timer)
+                self.assertIsNone(m.end_dialog)
+                self.assertTrue(m.start.isEnabled())
+                self.assertFalse(m.sources.selected())
+        self.desktop.power.assert_not_called()
+
+    def test_verified_autoplay_dispatches_selected_action_once(self):
+        from dataclasses import replace
+        from time import monotonic
+        from unittest.mock import patch
+
+        from deskrelay.services.browser import BrowserPlayer, Channel
+        from deskrelay.services.cycles import Frame, Goal
+
+        w = self.window
+        m = w.monitor
+        m.preview.setChecked(False)
+        m.delay.setValue(5)
+        with patch.object(w, "alert"), patch.object(m, "review", return_value=True):
+            for button in m.action.group.buttons():
+                button.click()
+                action = m.action.key
+                channel = Channel()
+                first = Frame(1, monotonic() - 2, channel.id, "video", "playing", 8, 10, 1)
+                channel.frames.append(first)
+                m.queue.append(("media", "Video", (BrowserPlayer(channel), first, Goal())))
+                m.items.addItem("Video")
+                m.arm()
+                channel.frames.extend([
+                    replace(first, seq=2, at=first.at + 1, position=9),
+                    replace(first, seq=3, at=first.at + 2, position=10, event="ended"),
+                    replace(first, seq=4, at=first.at + 2, position=0, track="next"),
+                ])
+                m.tick()
+                self.assertIsNone(m.end_dialog)
+                self.assertIsNotNone(m.timer.deadline)
+                self.desktop.power.assert_not_called()
+                m.timer.deadline -= 6
+                m.tick()
+                m.tick()
+                if action == "notify":
+                    self.desktop.power.assert_not_called()
+                    self.assertEqual(self.db.history()[0][2], "İş tamamlandı")
+                else:
+                    self.desktop.power.assert_called_once_with(action)
+                self.desktop.power.reset_mock()
+
+    def test_native_stop_before_autoplay_dispatches_once(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from deskrelay.services.cycles import Goal
+        from deskrelay.services.media import MediaWatch
+        from deskrelay.services.native_media import sample
+
+        m = self.window.monitor
+        m.preview.setChecked(False)
+        m.delay.setValue(5)
+        first = sample("Playing", ("video",), "Video", 9.82, 10, 1, False)
+
+        def watch(player, selected):
+            return MediaWatch(player, selected, now=iter([0, 0, 0.06, 0.12, 0.18]).__next__)
+
+        with (
+            patch.object(self.window, "alert"),
+            patch.object(m, "review", return_value=True),
+            patch("deskrelay.services.native_media.MediaWatch", side_effect=watch),
+        ):
+            for service in ("windows", "org.mpris.MediaPlayer2.chromium"):
+                for button in m.action.group.buttons():
+                    button.click()
+                    action = m.action.key
+                    player = Mock(service=service, owner="msedge.exe")
+                    player.playback.side_effect = [
+                        first,
+                        replace(first, position=9.88),
+                        replace(first, position=9.94),
+                        replace(first, status="Stopped", position=10),
+                        replace(first, track=("next",), position=0),
+                    ]
+                    m.queue.append(("media", "Video", (player, first, Goal())))
+                    m.items.addItem("Video")
+                    m.arm()
+                    job = m.jobs[0]
+                    for _ in range(2):
+                        if job.pending:
+                            job.pending.result(timeout=3)
+                            m.tick()
+                    self.assertEqual(player.playback.call_count, 4)
+                    self.assertIsNone(m.end_dialog)
+                    self.assertIsNotNone(m.timer.deadline)
+                    self.desktop.power.assert_not_called()
+                    m.timer.deadline -= 6
+                    m.tick()
+                    m.tick()
+                    if action == "notify":
+                        self.desktop.power.assert_not_called()
+                        self.assertEqual(self.db.history()[0][2], "İş tamamlandı")
+                    else:
+                        self.desktop.power.assert_called_once_with(action)
+                    self.desktop.power.reset_mock()
+
+    def test_native_browser_autoplay_dispatches_all_five_actions_and_preserves_other_jobs(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from deskrelay.services.cycles import Goal
+        from deskrelay.services.media import MediaWatch
+        from deskrelay.services.native_media import sample
+
+        m = self.window.monitor
+        m.preview.setChecked(False)
+        m.delay.setValue(5)
+        first = sample("Playing", ("video",), "Video", 9.0, 10, 1, False)
+
+        def make_watch(player, selected):
+            return MediaWatch(player, selected, now=iter([0, 0, 0.4, 0.8, 1.2, 1.6]).__next__)
+
+        with (
+            patch.object(self.window, "alert"),
+            patch.object(m, "review", return_value=True),
+            patch("deskrelay.services.native_media.MediaWatch", side_effect=make_watch),
+            patch("deskrelay.ui.monitor.ExistingProcess") as proc_cls,
+        ):
+            for button in m.action.group.buttons():
+                button.click()
+                action = m.action.key
+                proc = Mock()
+                proc.poll.return_value = None
+                proc_cls.return_value = proc
+                player = Mock(service="windows", owner="chrome.exe")
+                player.playback.side_effect = [
+                    first,
+                    replace(first, position=9.4),
+                    replace(first, position=9.8),
+                    replace(first, track=("next",), title="Next", position=0.0, duration=120),
+                ]
+                m.queue.append(("media", "Video", (player, first, Goal())))
+                m.items.addItem("Video")
+                m.queue.append(("process", "worker", (42, 1.0)))
+                m.items.addItem("worker")
+                m.arm()
+                job = m.jobs[0]
+                for _ in range(3):
+                    if job.pending:
+                        job.pending.result(timeout=3)
+                        m.tick()
+                self.assertIsNone(m.end_dialog)
+                self.assertIsNone(m.timer.deadline)
+                self.desktop.power.assert_not_called()
+                proc.poll.return_value = 1.0
+                m.tick()
+                self.assertIsNotNone(m.timer.deadline)
+                m.timer.deadline -= 6
+                m.tick()
+                m.tick()
+                if action == "notify":
+                    self.desktop.power.assert_not_called()
+                    self.assertEqual(self.db.history()[0][2], "İş tamamlandı")
+                else:
+                    self.desktop.power.assert_called_once_with(action)
+                    if action in ("shutdown", "restart"):
+                        self.assertEqual(self.db.get("current")["apps"], [{"id": "test", "name": "Test"}])
+                self.desktop.power.reset_mock()
+
+    def test_sidebar_build_survives_language_change(self):
+        from deskrelay.build_info import BUILD_ID
+
+        w = self.window
+        self.assertTrue(w.build_code.isVisible())
+        self.assertEqual(w.build_caption.text(), "Paket")
+        self.assertEqual(w.build_code.text(), BUILD_ID)
+        w.language.setCurrentIndex(w.language.findData("en"))
+        self.assertEqual(w.build_caption.text(), "Package")
+        self.assertEqual(w.build_code.text(), BUILD_ID)
+        self.assertGreaterEqual(w.build_code.width(), w.build_code.sizeHint().width())

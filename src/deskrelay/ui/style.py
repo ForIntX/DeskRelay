@@ -1,7 +1,8 @@
 from math import sin
 from random import Random
-from PySide6.QtCore import Qt, QPointF, QRectF
-from PySide6.QtGui import QColor, QPainter, QLinearGradient, QPolygonF, QIcon, QPixmap, QPen
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 STYLE = """
@@ -54,6 +55,8 @@ QRadioButton#shutdown:checked {background:#512e3d;border-color:#ff988e;color:#ff
 QRadioButton::indicator {width:12px;height:12px;border-radius:7px;border:1px solid #989fbc;background:#191c2b;}
 QRadioButton::indicator:checked {background:#baaaff;border-color:#e5dcff;}
 QRadioButton#shutdown::indicator:checked {background:#ff988e;border-color:#ffe3da;}
+QFrame#guide {background:#222638;border:1px solid #434962;border-radius:10px;}
+QPushButton#nav[guideTarget="true"] {border:1px solid #76e2bf;color:#95efd1;padding:12px 11px;}
 QCheckBox {spacing:9px;padding:5px 0;}
 QTabBar::tab {background:#202338;border-radius:7px;color:#bac2db;padding:10px 12px;margin-right:4px;font-weight:600;}
 QTabBar::tab:selected {background:#393459;color:#d6caff;}
