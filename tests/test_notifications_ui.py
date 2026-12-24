@@ -135,3 +135,151 @@ class NotificationsAndUiTests(unittest.TestCase):
         run = ContinuationManager(self.store).create_run(prop_id)
         report = build_execution_report(self.store, run_id=run["id"])
         self.assertNotIn("topsecret", str(report))
+
+    def test_safe_demo_and_copy_mcp_config(self):
+        import json
+
+        clipboard = Mock()
+        w = Window(self.store, self.desktop)
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.hide)
+        w.autonomy.live_timer.stop()
+        with (
+            patch("deskrelay.ui.autonomy.QMessageBox.information"),
+            patch("deskrelay.ui.autonomy.QApplication.clipboard", return_value=clipboard),
+        ):
+            w.autonomy.create_safe_demo()
+            w.autonomy.copy_mcp_config()
+        self.assertEqual(len(memory.list_checkpoints(self.store)), 1)
+        self.assertEqual(len(w.autonomy.manager.list_runs()), 1)
+        self.assertEqual(len(w.autonomy.workflows.workflow_history()), 1)
+        self.desktop.power.assert_not_called()
+        snippet = json.loads(clipboard.setText.call_args.args[0])
+        self.assertIn("--mcp", snippet["mcpServers"]["deskrelay"]["args"])
+        self.assertEqual(
+            snippet["mcpServers"]["deskrelay"]["env"]["DESKRELAY_AGENT_TOKEN"],
+            "<DESKRELAY_AGENT_TOKEN>",
+        )
+
+    def test_modify_proposal_invalidates_prior_approval(self):
+        from deskrelay.core.autonomy import validate_spec
+
+        cp = memory.save_v2(
+            self.store,
+            {
+                "project_path": str(self.root),
+                "agent_name": "Codex",
+                "session_id": "mod-1",
+                "objective": "obj",
+                "next_action": "nxt",
+            },
+        )
+        spec1 = validate_spec(
+            {
+                "agent_name": "Codex",
+                "session_id": "mod-1",
+                "argv": [sys.executable, "-V"],
+                "project_dir": str(self.root),
+            }
+        )
+        prop_id = memory.attach_proposal(self.store, cp["checkpoint_id"], spec1)
+        w = Window(self.store, self.desktop)
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.hide)
+        w.autonomy.live_timer.stop()
+        old_run = w.autonomy.manager.create_run(prop_id)
+        w.autonomy.manager.approve_run(old_run["id"])
+
+        spec2 = validate_spec(
+            {
+                "agent_name": "Codex",
+                "session_id": "mod-1",
+                "argv": [sys.executable, "-c", "print('modified')"],
+                "project_dir": str(self.root),
+            }
+        )
+        new_run = w.autonomy.modify_proposal_and_requeue(prop_id, spec2)
+        self.assertEqual(w.autonomy.manager.get_run(old_run["id"])["state"], "cancelled")
+        self.assertEqual(new_run["state"], "waiting_for_approval")
+        self.assertNotEqual(new_run["approval_digest"], old_run["approval_digest"])
+
+    def test_event_checkboxes_workflows_and_live_poll(self):
+        from deskrelay.core.autonomy import validate_spec
+
+        w = Window(self.store, self.desktop)
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.hide)
+        w.autonomy.live_timer.stop()
+        w.alert = Mock()
+
+        # Per-event notification checkbox persistence
+        w.autonomy.event_checks["task_failed"].click()
+        self.assertFalse(w.autonomy.notifier.prefs()["events"]["task_failed"])
+
+        # Workflow panel lifecycle
+        wf_id = w.autonomy.workflows.create_workflow(
+            "UI Flow",
+            self.root,
+            {"steps": [{"key": "s1", "type": "command", "payload": {"argv": [sys.executable, "-V"], "cwd": str(self.root)}}]},
+            max_restarts=0,
+        )
+        w.autonomy.workflows.start_workflow(wf_id)
+        self.assertEqual(w.autonomy.workflows.get_workflow(wf_id)["status"], "running")
+        w.autonomy.workflows.pause_workflow(wf_id)
+        self.assertEqual(w.autonomy.workflows.get_workflow(wf_id)["status"], "paused")
+        w.autonomy.workflows.resume_workflow(wf_id)
+        self.assertEqual(w.autonomy.workflows.get_workflow(wf_id)["status"], "running")
+        w.autonomy.workflows.cancel_workflow(wf_id)
+        self.assertEqual(w.autonomy.workflows.get_workflow(wf_id)["status"], "cancelled")
+
+        # Live GUI poll alerts on a new waiting_for_approval run
+        cp = memory.save_v2(
+            self.store,
+            {
+                "project_path": str(self.root),
+                "agent_name": "Claude Code",
+                "session_id": "live-1",
+                "objective": "obj",
+                "next_action": "nxt",
+            },
+        )
+        spec = validate_spec(
+            {
+                "agent_name": "Claude Code",
+                "session_id": "live-1",
+                "argv": [sys.executable, "-V"],
+                "project_dir": str(self.root),
+            }
+        )
+        prop_id = memory.attach_proposal(self.store, cp["checkpoint_id"], spec)
+        w.autonomy.manager.create_run(prop_id)
+        w.alert.reset_mock()
+        w.autonomy.poll_live()
+        w.alert.assert_called_once()
+
+    def test_memory_dialog_revoke_proposal(self):
+        memory.save(
+            self.store,
+            {
+                "project": str(self.root),
+                "name": "RevokeDemo",
+                "agent": "Codex",
+                "reference": "rev-1",
+                "done": "part 1",
+                "current": "mid",
+                "next": "end",
+                "issues": "",
+            },
+            resume_argv=[sys.executable, "-V"],
+        )
+        w = Window(self.store, self.desktop)
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.hide)
+        w.autonomy.live_timer.stop()
+        dlg = MemoryDialog(w.home)
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(dlg.revoke_button.isEnabled())
+        dlg.revoke_current_proposal()
+        self.assertFalse(dlg.revoke_button.isEnabled())
+        props = memory.list_proposals(self.store, checkpoint_id=dlg.current_checkpoint["id"])
+        self.assertEqual(props[0]["status"], "revoked")
