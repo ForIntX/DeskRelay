@@ -2,6 +2,8 @@
 
 DeskRelay provides three user-controlled execution modes on the **Autonomy** sidebar page. Autonomous execution is **disabled by default** and can be halted immediately with **Emergency Stop**.
 
+> Watch the walkthrough: [GIF preview](demo.gif) · [Full MP4 video](demo.mp4)
+
 ## 1. Manual Mode (Default)
 
 - Every AI continuation request enters `waiting_for_approval`.

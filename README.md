@@ -4,7 +4,13 @@
 
 Start a video export, leave yourself a note, and let DeskRelay shut down your computer when the export succeeds. Next time you sign in, you can see where you left off and reopen the apps you need.
 
-[Download DeskRelay](https://github.com/ForIntX/DeskRelay/releases) · [Installation](#installation) · [First run](#try-it-in-test-mode) · [Autonomous AI continuation](docs/autonomy.md) · [MCP integration](docs/mcp.md) · [Screenshots in English and Turkish](docs/README.md) · [Development](#development)
+[Download DeskRelay](https://github.com/ForIntX/DeskRelay/releases) · [Demo video](docs/demo.mp4) · [Installation](#installation) · [First run](#try-it-in-test-mode) · [Autonomous AI continuation](docs/autonomy.md) · [MCP integration](docs/mcp.md) · [Screenshots in English and Turkish](docs/README.md) · [Development](#development)
+
+## Demo walkthrough
+
+[![DeskRelay and Autonomy walkthrough preview](docs/demo.gif)](docs/demo.mp4)
+
+[Watch the full-resolution MP4 (1180×800, 48 s)](docs/demo.mp4) — covers **My workspace**, **AI memory** (readable continuation cards & technical details), **After jobs finish** (Test mode), **Autonomy** (safe demo, modify/approve, Step-DAG workflows, redacted execution report), **permissions**, and **Emergency stop**.
 
 ![DeskRelay workspace with notes and a list of apps from the previous session](docs/en/workspace.png)
 

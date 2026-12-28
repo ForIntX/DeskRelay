@@ -1,6 +1,6 @@
 # DeskRelay screenshots
 
-[Back to the guide](../README.md) · [English screenshots](en/) · [Turkish screenshots](tr/)
+[Back to the guide](../README.md) · [Demo video (MP4)](demo.mp4) · [GIF preview](demo.gif) · [English screenshots](en/) · [Turkish screenshots](tr/)
 
 These screenshots show the same sample workspace in both languages. Select any image to open it at full size. You can switch languages in **Settings → Language** without clearing your job list.
 
