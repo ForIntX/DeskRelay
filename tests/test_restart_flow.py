@@ -148,12 +148,18 @@ class RestartFlow(unittest.TestCase):
         self.desktop.power.assert_not_called()
         self.assertIsNone(self.db.get("restart_once"))
 
-    def check_logins(self, expected):
+    def wait_for_completion(self):
+        # A Windows process-tree poll can discover another child after the
+        # launcher exits. Keep ticking as the UI does until the tree settles.
         m = self.monitor
         end = time.monotonic() + 5
         while m.timer and time.monotonic() < end:
             m.tick()
             time.sleep(0.01)
+        self.assertIsNone(m.timer, m.progress.text())
+
+    def check_logins(self, expected):
+        self.wait_for_completion()
         self.desktop.power.assert_called_once_with("restart")
         pending = self.db.get("restart_once")
         self.assertEqual(pending["task"]["argv"], self.verify)
@@ -194,7 +200,9 @@ class RestartFlow(unittest.TestCase):
         self.monitor.preview.setChecked(True)
         self.download()
         self.assertEqual((self.root / "download.bin").read_bytes(), b"DeskRelay fixture")
-        self.assertIsNone(self.monitor.timer)
+        self.wait_for_completion()
+        self.desktop.power.assert_not_called()
+        self.assertIsNone(self.db.get("restart_once"))
         self.assertIsNone(self.db.get("restart_inbox"))
         self.assertFalse((self.root / "runs.txt").exists())
         self.assertEqual(self.db.history()[0][2], "Deneme tamamlandı")
