@@ -1,7 +1,7 @@
 [Setup]
 AppId=DeskRelay.Desktop
 AppName=DeskRelay
-AppVersion=2.0.0-beta1
+AppVersion=2.0.0-beta2
 DefaultDirName={localappdata}\Programs\DeskRelay
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

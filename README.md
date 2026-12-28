@@ -8,7 +8,7 @@ Start a video export, leave yourself a note, and let DeskRelay shut down your co
 
 ![DeskRelay workspace with notes and a list of apps from the previous session](docs/en/workspace.png)
 
-**Beta 2.0.0b1** · Tested on Linux Mint 22.1 Cinnamon with X11. Windows, macOS and other Linux distributions still need device testing. DeskRelay stores your data locally and does not sync it between computers.
+**Beta 2.0.0b2** · Tested on Linux Mint 22.1 Cinnamon with X11. Windows, macOS and other Linux distributions still need device testing. Project data stays local. Optional notifications can send updates to services you configure.
 
 ## Installation
 
@@ -286,5 +286,5 @@ Compare the SHA-256 digest of your file with its entry in `SHA256SUMS`. On Windo
 
 1. Push to `main` and wait for **Build and test DeskRelay** to pass. Find the run ID in its URL.
 2. Open **Actions → Prepare DeskRelay beta → Run workflow** on `main`. Enter the successful run ID. Leaving it blank selects the latest successful main build, which may be older than the latest commit.
-3. The workflow reads the beta version from `pyproject.toml`, checks all six files, writes checksums and creates a draft prerelease. You can also push a matching tag such as `v2.0.0b1` on a tested commit.
+3. The workflow reads the beta version from `pyproject.toml`, checks all six files, writes checksums and creates a draft prerelease. You can also push a matching tag such as `v2.0.0b2` on a tested commit.
 4. Review the target commit, installation warnings and assets in **Releases**. Publication is manual.

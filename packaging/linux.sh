@@ -24,7 +24,7 @@ if command -v dpkg-deb >/dev/null; then
     mkdir "$root/DEBIAN"
     cat > "$root/DEBIAN/control" <<'DEB'
 Package: deskrelay-desktop
-Version: 2.0.0~beta1
+Version: 2.0.0~beta2
 Architecture: amd64
 Maintainer: DeskRelay <149262556+ForIntX@users.noreply.github.com>
 Depends: libc6 (>= 2.35), libgl1, libegl1, libxkbcommon-x11-0, libxcb-cursor0, libglib2.0-bin, libfontconfig1, libdbus-1-3, libx11-xcb1, libxcb-icccm4, libxcb-keysyms1, libxcb-randr0, libxcb-xfixes0, libxcb-sync1, libxcb-shape0, libstdc++6
@@ -39,7 +39,7 @@ if command -v rpmbuild >/dev/null; then
     cat > "$work/deskrelay.spec" <<'RPM'
 Name: deskrelay-desktop
 Version: 2.0.0
-Release: 0.beta1
+Release: 0.beta2
 Summary: DeskRelay desktop task monitor and session restorer
 License: LicenseRef-DeskRelay
 Requires: glib2, libglvnd-glx, libglvnd-egl, libxkbcommon-x11, xcb-util-cursor, xcb-util-wm, xcb-util-keysyms, libX11-xcb, fontconfig, dbus-libs, libstdc++

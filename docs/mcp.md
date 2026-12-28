@@ -2,6 +2,8 @@
 
 DeskRelay includes a zero-dependency local Model Context Protocol (MCP) server over stdio (`DeskRelay --mcp`) using JSON-RPC 2.0. It supports both newline-delimited JSON-RPC and `Content-Length` framed stdio messages.
 
+The current Windows installer uses a GUI executable without console streams. For MCP on Windows, use the source installation and point the client at the virtual environment’s `python.exe` with the absolute path to `launch.py` followed by `--mcp`.
+
 ## Configuration Example
 
 ```json

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskrelay-desktop"
-version = "2.0.0b1"
+version = "2.0.0b2"
 description = "Restore your workspace and automate desktop actions when jobs finish."
 requires-python = ">=3.10"
 dependencies = [

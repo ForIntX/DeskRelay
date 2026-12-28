@@ -5,7 +5,8 @@ app=dist/DeskRelay.app
 pkg="artifacts/DeskRelay-macOS-$(uname -m).pkg"
 mkdir -p artifacts
 plutil -replace CFBundleIdentifier -string io.deskrelay.desktop "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string 2.0.0 "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string 2.0.0 "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string 2.0.0b2 "$app/Contents/Info.plist"
 plutil -insert NSAppleEventsUsageDescription -string 'DeskRelay reads playback status when you enable QuickTime tracking.' "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
@@ -29,6 +30,6 @@ for item in components:
 path.write_bytes(plistlib.dumps(components))
 PY
 pkgbuild --root "$work/root" --component-plist "$work/components.plist" \
-    --identifier io.deskrelay.desktop --version 2.0.0 --install-location /Applications \
+    --identifier io.deskrelay.desktop --version 2.0.0.2 --install-location /Applications \
     "$work/DeskRelay.pkg"
 productbuild --package "$work/DeskRelay.pkg" "$pkg"

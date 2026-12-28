@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import diagnostics
-from ..build_info import BUILD_ID
+from ..build_info import BUILD_ID, VERSION
 from ..core import memory
 from ..core.autonomy import format_command_parts
 from ..core.store import Store
@@ -429,7 +429,7 @@ class DeskRelayMCP:
                     "result": {
                         "protocolVersion": PROTOCOL_VERSION,
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "DeskRelay", "version": f"2.0.0b1-pkg{BUILD_ID}"},
+                        "serverInfo": {"name": "DeskRelay", "version": f"{VERSION}-pkg{BUILD_ID}"},
                     },
                 }
             if method == "ping":

@@ -109,7 +109,7 @@ class Window(QMainWindow):
             )
             self.tray.show()
             side.addWidget(button("Tepsiye al", self.hide))
-        side.addWidget(label("2.0   /   Beta"))
+        side.addWidget(label("2.0   /   Beta 2"))
         self.build_caption = label("Paket")
         self.build_code = label(BUILD_ID, "accent")
         self.build_code.setTextInteractionFlags(Qt.TextSelectableByMouse)

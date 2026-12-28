@@ -7,7 +7,7 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from .build_info import BUILD_ID
+from .build_info import BUILD_ID, VERSION
 
 log = logging.getLogger("deskrelay")
 log.addHandler(logging.NullHandler())
@@ -64,7 +64,7 @@ def start():
     from PySide6 import __version__
 
     log.info(
-        "version=2.0.0b1 platform=%s python=%s qt=%s psutil=%s build=%s",
+        f"version={VERSION} platform=%s python=%s qt=%s psutil=%s build=%s",
         sys.platform,
         sys.version.split()[0],
         __version__,

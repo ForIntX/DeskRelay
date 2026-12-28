@@ -19,6 +19,21 @@ dist/
 .env
 .env.*
 *.log
+
+# Local credentials, session databases and diagnostic exports
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
 *~
 .DS_Store
 
